@@ -2,7 +2,7 @@ import CanvasHero from "@/components/CanvasHero";
 
 export default function Home() {
   return (
-    <div className="relative h-dvh w-full overflow-hidden bg-[#f3f4f5] text-[#141414]">
+    <div className="relative h-dvh w-full overflow-hidden bg-[#f5f5f7] text-[#1d1d1f]">
       <CanvasHero />
 
       {/* Header */}
@@ -37,7 +37,7 @@ export default function Home() {
       {/* Bottom hints / coordinates */}
       <footer className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end justify-between px-5 py-5 text-[11px] font-medium tracking-[0.18em] uppercase sm:px-8">
         <span className="opacity-50">51.5074° N — 0.1278° W</span>
-        <span className="hidden opacity-50 sm:block">Move to drift · Click to burst</span>
+        <span className="hidden opacity-50 sm:block">Move to push · Click to burst</span>
         <span className="opacity-50">Scroll ↓</span>
       </footer>
     </div>

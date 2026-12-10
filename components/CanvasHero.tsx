@@ -12,19 +12,103 @@ type PosterKind =
   | "building"
   | "rainbow";
 
-type Particle = {
-  poster: number;
-  angle: number;
-  phase: number;
-  duration: number;
-  baseRotation: number;
-  spin: number;
-  pitchFreq: number;
-  pitchPhase: number;
-  yawFreq: number;
-  yawPhase: number;
-  sizeMul: number;
+type Vec2 = [number, number];
+type Vec3 = [number, number, number];
+type Quat = [number, number, number, number];
+
+type FrameSize = { width: number; height: number };
+
+type PointerState = {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  active: boolean;
 };
+
+type Spring1D = { x: number; v: number };
+
+type WindMode = {
+  k: Vec3;
+  along: Vec3;
+  swirl: Vec3;
+  phase: number;
+  beat: number;
+};
+
+type WindField = {
+  flow: number;
+  toWay: number;
+  gusts: number;
+  sway: number[];
+  modes: WindMode[];
+};
+
+type Rail = {
+  n: number;
+  angle: number;
+  cos: number;
+  sin: number;
+  roll: number;
+  half: number;
+  near: number;
+  R: number;
+  a: number;
+  from: number;
+  off: number;
+  leaves: Quat;
+  rho: number;
+  z: number;
+  exit: number;
+  freeAt: number;
+  life: number;
+  reach: number;
+};
+
+type Sheet = {
+  n: number;
+  picture: number;
+  born: number;
+  rail: Rail;
+  flight: Float32Array;
+  axis: number;
+  curl: number;
+  thrown: number;
+  phase: number;
+  offset: { x: Spring1D; y: Spring1D };
+  felt: Vec2;
+  turn: { x: Spring1D; y: Spring1D; z: Spring1D };
+};
+
+type Pose = {
+  n: number;
+  picture: number;
+  m: number;
+  wrapped: boolean;
+  s: number;
+  toward: number;
+  angle: number;
+  roll: number;
+  phase: number;
+  axis: number;
+  pushed: Vec2;
+  x: number;
+  y: number;
+  q: Quat;
+  bend: number;
+  flutter: number;
+  depth: number;
+};
+
+// ─── Core Constants (matched to premotio.com hero torus-portal physics) ──────
+const FOCAL_V = 1000;
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+const POWER_EXP = 0.6;
+const POWER_SHIFT = 0.35;
+const RING_SCALE = 0.55;
+const NEAR_RANGE: Vec2 = [0.7, 1.2];
+const EXIT_ANGLE = (50 * Math.PI) / 180;
+const CARD_ASPECT = 320 / 400; // 4:5 portrait posters
 
 const POSTER_W = 256;
 const POSTER_H = 320;
@@ -44,6 +128,530 @@ const KINDS: PosterKind[] = [
   "rainbow",
 ];
 
+// Aerodynamic flight table constants
+const FLIGHT_STRIDE = 8;
+const FLIGHT_STEPS = 480;
+const FLIGHT_SAMPLE_STEP = 4;
+const FLIGHT_SAMPLES = FLIGHT_STEPS / FLIGHT_SAMPLE_STEP; // 120
+const WIND_FLOW = 1000;
+const WIND_TURB = 0.22;
+const WIND_SWIRL = 2.6;
+const WIND_WAVELENGTH = 620;
+
+// Simulation & spring constants
+const SUBSTEP = 1 / 120;
+const MAX_DT = 0.1;
+const INITIAL_DELAY = 0.2;
+const INTRO_DENSE_UNTIL = 2.6;
+const INTRO_DENSE_TIMES = 1.8;
+const INTRO_SPEED_TIMES = 6;
+const INTRO_SPEED_OVER = 2.5;
+const DETACH_BLEND = 0.4;
+
+const PUSH_RADIUS_FRAC = 0.42;
+const PUSH_RADIUS_MIN = 190;
+const PUSH_BASE = 1950;
+const PUSH_VEL = 4.4;
+const PUSH_DRAG = 4.8;
+const PUSH_MAX_SPEED = 2000;
+const SPRING_OMEGA = (2 * Math.PI) / 1.15;
+const SPRING_ZETA = 0.56;
+const TURN_OMEGA = (2 * Math.PI) / 1.5;
+const TURN_ZETA = 0.45;
+const TURN_LIMIT = 0.6;
+
+// Optical post-process constants
+const PAPER_RGB: Vec3 = [245 / 255, 245 / 255, 247 / 255];
+const WAKE_MAX_DIM = 160;
+const WAKE_MAX_SPEED = 1700;
+const WAKE_MIN_SPEED = 12;
+const WAKE_DECAY = 0.35;
+const WAKE_LIVE_TIME = WAKE_DECAY * 7;
+
+// ─── Math & Quaternion Helpers ───────────────────────────────────────────────
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const smoothstep = (e0: number, e1: number, x: number) => {
+  const t = clamp((x - e0) / (e1 - e0), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const dot3 = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross3 = (a: Vec3, b: Vec3): Vec3 => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
+const scale3 = (v: Vec3, s: number): Vec3 => [v[0] * s, v[1] * s, v[2] * s];
+const norm3 = (v: Vec3): Vec3 => {
+  const l = Math.hypot(v[0], v[1], v[2]) || 1;
+  return [v[0] / l, v[1] / l, v[2] / l];
+};
+
+function normQuat(q: Quat): Quat {
+  const l = Math.hypot(q[0], q[1], q[2], q[3]) || 1;
+  return [q[0] / l, q[1] / l, q[2] / l, q[3] / l];
+}
+
+function mulQuat(a: Quat, b: Quat): Quat {
+  return [
+    a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+    a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+    a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+  ];
+}
+
+function rotateByQuat(q: Quat, v: Vec3): Vec3 {
+  const cx = q[1] * v[2] - q[2] * v[1] + q[3] * v[0];
+  const cy = q[2] * v[0] - q[0] * v[2] + q[3] * v[1];
+  const cz = q[0] * v[1] - q[1] * v[0] + q[3] * v[2];
+  return [
+    v[0] + 2 * (q[1] * cz - q[2] * cy),
+    v[1] + 2 * (q[2] * cx - q[0] * cz),
+    v[2] + 2 * (q[0] * cy - q[1] * cx),
+  ];
+}
+
+function quatFromRotVec(v: Vec3): Quat {
+  const a = Math.hypot(v[0], v[1], v[2]);
+  if (a < 1e-8) return [0, 0, 0, 1];
+  const s = Math.sin(a * 0.5) / a;
+  return [v[0] * s, v[1] * s, v[2] * s, Math.cos(a * 0.5)];
+}
+
+function quatFromEulerXYZ(x: number, y: number, z: number): Quat {
+  const cx = Math.cos(x * 0.5);
+  const sx = Math.sin(x * 0.5);
+  const cy = Math.cos(y * 0.5);
+  const sy = Math.sin(y * 0.5);
+  const cz = Math.cos(z * 0.5);
+  const sz = Math.sin(z * 0.5);
+  return [
+    sx * cy * cz + cx * sy * sz,
+    cx * sy * cz - sx * cy * sz,
+    cx * cy * sz + sx * sy * cz,
+    cx * cy * cz - sx * sy * sz,
+  ];
+}
+
+function nlerpQuat(a: Quat, b: Quat, t: number): Quat {
+  const sign =
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0 ? -1 : 1;
+  return normQuat([
+    a[0] * (1 - t) + b[0] * sign * t,
+    a[1] * (1 - t) + b[1] * sign * t,
+    a[2] * (1 - t) + b[2] * sign * t,
+    a[3] * (1 - t) + b[3] * sign * t,
+  ]);
+}
+
+// ─── Torus Rail & Aerodynamic Wind Simulation ────────────────────────────────
+const frameScale = (f: FrameSize) =>
+  clamp(Math.min(f.width, f.height) / 900, 0.55, 1.15);
+
+const ringMetrics = (f: FrameSize) => {
+  const s = Math.min(f.width, f.height);
+  return {
+    R: clamp(0.312 * s, 110, 350),
+    a: clamp(0.11 * s, 39, 125),
+  };
+};
+
+const edgeDist = (angle: number, f: FrameSize) =>
+  Math.min(
+    f.width / 2 / Math.max(1e-9, Math.abs(Math.cos(angle))),
+    f.height / 2 / Math.max(1e-9, Math.abs(Math.sin(angle))),
+  );
+
+const cardMargin = (near: number, f: FrameSize) =>
+  325 * frameScale(f) * near * 0.8;
+
+const maxReach = (f: FrameSize) =>
+  Math.hypot(f.width, f.height) / 2 + cardMargin(NEAR_RANGE[1], f);
+
+const POW_SPAN = (1 + POWER_SHIFT) ** POWER_EXP - POWER_SHIFT ** POWER_EXP;
+const easePower = (u: number) =>
+  ((u + POWER_SHIFT) ** POWER_EXP - POWER_SHIFT ** POWER_EXP) / POW_SPAN;
+const invEasePower = (y: number) =>
+  (y * POW_SPAN + POWER_SHIFT ** POWER_EXP) ** (1 / POWER_EXP) - POWER_SHIFT;
+
+const launchCurve = (t: number) => t - 2 * (1 - Math.exp(-t / 2));
+function invLaunchCurve(target: number): number {
+  let lo = 0;
+  let hi = target + 2;
+  for (let i = 0; i < 42; i++) {
+    const mid = (lo + hi) * 0.5;
+    if (launchCurve(mid) < target) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) * 0.5;
+}
+
+const ringBaseZ = (a: number) => FOCAL_V - FOCAL_V / RING_SCALE - a;
+const perspMag = (z: number) => FOCAL_V / (FOCAL_V - z);
+
+function torusProfile(s: number, R: number, a: number) {
+  const arcLen = a * (Math.PI - EXIT_ANGLE);
+  if (s < 0) return { rho: R - a, z: s, along: 0, up: 1 };
+  const theta = Math.PI - Math.min(s, arcLen) / a;
+  const past = Math.max(0, s - arcLen);
+  const along = Math.sin(theta);
+  const up = -Math.cos(theta);
+  return {
+    rho: R + a * Math.cos(theta) + past * along,
+    z: a * Math.sin(theta) + past * up,
+    along,
+    up,
+  };
+}
+
+function buildRail(index: number, frame: FrameSize, aspect: number): Rail {
+  const rnd = mulberry32(Math.imul(index + 1, 2654435761));
+  const angle = index * GOLDEN_ANGLE + (rnd() * 2 - 1) * 0.1;
+  const near = lerp(NEAR_RANGE[0], NEAR_RANGE[1], rnd());
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const cardSize = 325 * frameScale(frame);
+  const half = (aspect >= 1 ? cardSize / aspect : cardSize) * 0.5;
+  const ring = ringMetrics(frame);
+  const R = ring.R / RING_SCALE;
+  const a = ring.a / RING_SCALE;
+  const from = -half - 0.1 * a;
+  const off = a * (Math.PI - EXIT_ANGLE) + half;
+  const tip = torusProfile(off, R, a);
+  const z = ringBaseZ(a) + tip.z;
+  const roll = Math.PI / 2 - angle;
+  const leaves = mulQuat(
+    quatFromRotVec([
+      sin * (Math.PI / 2 - EXIT_ANGLE),
+      cos * (Math.PI / 2 - EXIT_ANGLE),
+      0,
+    ]),
+    quatFromEulerXYZ(0, 0, roll),
+  );
+  const exit = edgeDist(angle, frame) + cardMargin(near, frame);
+  const reach = maxReach(frame);
+  const tubeDist = RING_SCALE * (off - from);
+
+  return {
+    n: index,
+    angle,
+    cos,
+    sin,
+    roll,
+    half,
+    near,
+    R,
+    a,
+    from,
+    off,
+    leaves,
+    rho: tip.rho,
+    z,
+    exit,
+    freeAt: invLaunchCurve(10 * invEasePower(tubeDist / reach)),
+    life: invLaunchCurve(
+      10 * invEasePower((tubeDist + exit - tip.rho * perspMag(z)) / reach),
+    ),
+    reach,
+  };
+}
+
+function hermite(p0: number, m0: number, p1: number, m1: number, t: number) {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return (
+    (2 * t3 - 3 * t2 + 1) * p0 +
+    (t3 - 2 * t2 + t) * m0 +
+    (3 * t2 - 2 * t3) * p1 +
+    (t3 - t2) * m1
+  );
+}
+
+function evalRail(rail: Rail, age: number) {
+  const dist = rail.reach * easePower(launchCurve(clamp(age, 0, rail.life)) / 10);
+  const tubeDist = RING_SCALE * (rail.off - rail.from);
+  const s = rail.from + dist / RING_SCALE;
+  const wrapped = age < rail.freeAt;
+  const toward = wrapped
+    ? 0
+    : smoothstep(rail.freeAt, rail.freeAt + DETACH_BLEND, age);
+
+  let rho: number;
+  let z: number;
+  if (wrapped) {
+    const p = torusProfile(s, rail.R, rail.a);
+    rho = p.rho;
+    z = ringBaseZ(rail.a) + p.z;
+  } else {
+    const freeDist = rail.exit - rail.rho * perspMag(rail.z);
+    const u = clamp((dist - tubeDist) / Math.max(freeDist, 1e-3), 0, 1);
+    const targetRho = rail.exit / rail.near;
+    const targetZ = FOCAL_V - FOCAL_V / rail.near;
+    const span = Math.hypot(targetRho - rail.rho, targetZ - rail.z);
+    rho = hermite(
+      rail.rho,
+      Math.sin(EXIT_ANGLE) * span,
+      targetRho,
+      targetRho - rail.rho,
+      u,
+    );
+    z = hermite(
+      rail.z,
+      -Math.cos(EXIT_ANGLE) * span,
+      targetZ,
+      targetZ - rail.z,
+      u,
+    );
+  }
+  const m = perspMag(z);
+  const r = rho * m;
+  return { r, s, wrapped, toward, m, x: r * rail.cos, y: r * rail.sin };
+}
+
+function createWindField(seed: number): WindField {
+  const rnd = mulberry32(seed);
+  const modes: WindMode[] = Array.from({ length: 4 }, () => {
+    const z = rnd() * 2 - 1;
+    const phi = rnd() * Math.PI * 2;
+    const dir: Vec3 = [
+      Math.sqrt(1 - z * z) * Math.cos(phi),
+      Math.sqrt(1 - z * z) * Math.sin(phi),
+      z,
+    ];
+    const perp = norm3(
+      cross3(dir, Math.abs(dir[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]),
+    );
+    const wn = ((2 * Math.PI) / WIND_WAVELENGTH) * (0.7 + 0.6 * rnd());
+    const k = scale3(dir, wn);
+    const amp = (WIND_TURB * WIND_FLOW) / wn;
+    return {
+      k,
+      along: scale3(cross3(k, perp), amp),
+      swirl: scale3(perp, WIND_SWIRL),
+      phase: rnd() * Math.PI * 2,
+      beat: (1 + Math.floor(rnd() * 3)) * (rnd() < 0.5 ? -1 : 1),
+    };
+  });
+  return {
+    flow: WIND_FLOW,
+    toWay: 1.6,
+    gusts: 0.35,
+    sway: [0, 0, 0, 0].map(() => rnd() * Math.PI * 2),
+    modes,
+  };
+}
+
+function bakeFlightTable(params: {
+  air: WindField;
+  seed: number;
+  heading: number;
+  roll: number;
+  from: Quat;
+  t0: number;
+  span: number;
+}): Float32Array {
+  const table = new Float32Array((FLIGHT_SAMPLES + 1) * FLIGHT_STRIDE);
+  const { air } = params;
+  const rnd = mulberry32(Math.imul(params.seed + 1, 2246822507));
+  const jitter = (s = 1) => (rnd() * 2 - 1) * s;
+  const flow = air.flow;
+  const dt = 1 / FLIGHT_STEPS;
+  const streamDir = norm3([
+    0.22 * Math.cos(params.heading),
+    -0.22 * Math.sin(params.heading),
+    1,
+  ]);
+  const origin: Vec3 = [jitter(4000), jitter(4000), jitter(4000)];
+  let pos: Vec3 = [0, 0, 0];
+  let vel: Vec3 = [0, 0, 0];
+  let q: Quat = [...params.from];
+  let angVel: Vec3 = [0, 0, 0];
+
+  for (let step = 0; step <= FLIGHT_STEPS; step++) {
+    const u = step * dt;
+    const env = smoothstep(0, 0.14, u) * (0.5 + 0.5 * (1 - smoothstep(0.14, 0.7, u)));
+    const tm = params.t0 + u * params.span;
+    const samplePos: Vec3 = [
+      origin[0] + pos[0],
+      origin[1] + pos[1],
+      origin[2] + 0.35 * flow * u,
+    ];
+
+    const a2pi = 2 * Math.PI * tm;
+    const gust =
+      1 +
+      air.gusts *
+        (0.6 * Math.sin(a2pi + air.sway[0]) +
+          0.4 * Math.sin(2 * a2pi + air.sway[1]));
+
+    const baseAmp = air.flow * air.gusts * 0.25;
+    let gx = -air.toWay * pos[0] + baseAmp * Math.sin(a2pi + air.sway[2]);
+    let gy = -air.toWay * pos[1] + baseAmp * 0.6 * Math.sin(2 * a2pi + air.sway[3]);
+    let gz = 0;
+    let sx = 0;
+    let sy = 0;
+    let sz = 0;
+    for (const mode of air.modes) {
+      const arg = dot3(mode.k, samplePos) + mode.phase + mode.beat * a2pi;
+      const c = Math.cos(arg);
+      const s = Math.sin(arg) * env;
+      gx += c * mode.along[0];
+      gy += c * mode.along[1];
+      gz += c * mode.along[2];
+      sx += s * mode.swirl[0];
+      sy += s * mode.swirl[1];
+      sz += s * mode.swirl[2];
+    }
+    const wind: Vec3 = [gx * env, gy * env, gz * env];
+    const normal = rotateByQuat(q, [0, 0, 1]);
+    const rel: Vec3 = [wind[0] - vel[0], wind[1] - vel[1], wind[2] - vel[2]];
+    const rushSpeed = 0.35 * env * flow * gust;
+    const rushDir = norm3([streamDir[0] * env, streamDir[1] * env, streamDir[2]]);
+    const totalRel: Vec3 = [
+      rel[0] + rushSpeed * rushDir[0],
+      rel[1] + rushSpeed * rushDir[1],
+      rel[2] + rushSpeed * rushDir[2],
+    ];
+
+    if (step % FLIGHT_SAMPLE_STEP === 0) {
+      const press = clamp(dot3(totalRel, normal) / (0.8 * flow), -1, 1);
+      const rush = clamp(
+        Math.sqrt(dot3(totalRel, totalRel)) / (0.8 * flow),
+        0,
+        1,
+      );
+      const base = (step / FLIGHT_SAMPLE_STEP) * FLIGHT_STRIDE;
+      table[base] = pos[0] * 1.3;
+      table[base + 1] = pos[1] * 1.3;
+      table[base + 2] = q[0];
+      table[base + 3] = q[1];
+      table[base + 4] = q[2];
+      table[base + 5] = q[3];
+      table[base + 6] = press;
+      table[base + 7] = rush;
+    }
+
+    if (step === FLIGHT_STEPS) break;
+
+    const vn = dot3(rel, normal);
+    const vt: Vec3 = [
+      rel[0] - vn * normal[0],
+      rel[1] - vn * normal[1],
+      rel[2] - vn * normal[2],
+    ];
+    const vtLen = Math.sqrt(dot3(vt, vt));
+    const acc: Vec3 = [
+      ((8 * vn * Math.abs(vn)) / flow) * normal[0] + ((0.8 * vtLen) / flow) * vt[0],
+      ((8 * vn * Math.abs(vn)) / flow) * normal[1] + ((0.8 * vtLen) / flow) * vt[1],
+      ((8 * vn * Math.abs(vn)) / flow) * normal[2] + ((0.8 * vtLen) / flow) * vt[2],
+    ];
+
+    const alignAxis = cross3(normal, rushDir);
+    const alignSign = 34 * (dot3(rushDir, normal) < 0 ? -1 : 1);
+    const up = rotateByQuat(q, [0, 1, 0]);
+    const rollErr = Math.atan2(-up[0], up[1]) - params.roll;
+    const rollTorque =
+      -68 * Math.sin(Math.atan2(Math.sin(rollErr), Math.cos(rollErr)) * 0.5);
+
+    const torque: Vec3 = [
+      alignSign * alignAxis[0] + 3 * (sx - angVel[0]) - angVel[0],
+      alignSign * alignAxis[1] + 3 * (sy - angVel[1]) - angVel[1],
+      alignSign * alignAxis[2] + rollTorque + 3 * (sz - angVel[2]) - angVel[2],
+    ];
+
+    vel = [vel[0] + acc[0] * dt, vel[1] + acc[1] * dt, vel[2] + acc[2] * dt];
+    pos = [pos[0] + vel[0] * dt, pos[1] + vel[1] * dt, 0];
+    angVel = [
+      angVel[0] + torque[0] * dt,
+      angVel[1] + torque[1] * dt,
+      angVel[2] + torque[2] * dt,
+    ];
+    const dq = mulQuat([angVel[0], angVel[1], angVel[2], 0], q);
+    q = normQuat([
+      q[0] + 0.5 * dt * dq[0],
+      q[1] + 0.5 * dt * dq[1],
+      q[2] + 0.5 * dt * dq[2],
+      q[3] + 0.5 * dt * dq[3],
+    ]);
+  }
+  return table;
+}
+
+function sampleFlight(table: Float32Array, u: number) {
+  const scaled = clamp(u, 0, 1) * FLIGHT_SAMPLES;
+  const idx = Math.min(FLIGHT_SAMPLES, Math.floor(scaled));
+  const frac = scaled - idx;
+  const b0 = idx * FLIGHT_STRIDE;
+  if (frac === 0 || idx === FLIGHT_SAMPLES) {
+    return {
+      slipX: table[b0],
+      slipY: table[b0 + 1],
+      q: [table[b0 + 2], table[b0 + 3], table[b0 + 4], table[b0 + 5]] as Quat,
+      press: table[b0 + 6],
+      rush: table[b0 + 7],
+    };
+  }
+  const b1 = (idx + 1) * FLIGHT_STRIDE;
+  return {
+    slipX: lerp(table[b0], table[b1], frac),
+    slipY: lerp(table[b0 + 1], table[b1 + 1], frac),
+    q: nlerpQuat(
+      [table[b0 + 2], table[b0 + 3], table[b0 + 4], table[b0 + 5]],
+      [table[b1 + 2], table[b1 + 3], table[b1 + 4], table[b1 + 5]],
+      frac,
+    ),
+    press: lerp(table[b0 + 6], table[b1 + 6], frac),
+    rush: lerp(table[b0 + 7], table[b1 + 7], frac),
+  };
+}
+
+function stepSpring(
+  s: Spring1D,
+  force: number,
+  dt: number,
+  omega = SPRING_OMEGA,
+  zeta = SPRING_ZETA,
+): Spring1D {
+  const v = (s.v + (force - omega * omega * s.x) * dt) / (1 + 2 * zeta * omega * dt);
+  return { x: s.x + v * dt, v: clamp(v, -1e5, 1e5) };
+}
+
+function pointerForce(
+  cardPos: { x: number; y: number },
+  radius: number,
+  ptr: PointerState,
+) {
+  if (!ptr.active) return { fx: 0, fy: 0 };
+  const dx = cardPos.x - ptr.x;
+  const dy = cardPos.y - ptr.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist >= radius) return { fx: 0, fy: 0 };
+  const falloff = (1 - (dist / radius) ** 2) ** 2;
+  const speed = Math.hypot(ptr.vx, ptr.vy);
+  const clampedSpeed = Math.min(speed, PUSH_MAX_SPEED);
+  const nx = dist > 0.001 ? dx / dist : speed > 0 ? ptr.vx / speed : 0;
+  const ny = dist > 0.001 ? dy / dist : speed > 0 ? ptr.vy / speed : 0;
+  const drag = speed > 0 ? (clampedSpeed / speed) * PUSH_DRAG : 0;
+  return {
+    fx: falloff * (nx * (PUSH_BASE + PUSH_VEL * clampedSpeed) + ptr.vx * drag),
+    fy: falloff * (ny * (PUSH_BASE + PUSH_VEL * clampedSpeed) + ptr.vy * drag),
+  };
+}
+
+// ─── Procedural Poster Atlas ─────────────────────────────────────────────────
 function drawText(
   ctx: CanvasRenderingContext2D,
   str: string,
@@ -287,7 +895,6 @@ function paintPosterInto(
       break;
     }
   }
-
   ctx.restore();
 }
 
@@ -313,193 +920,322 @@ function buildPosterAtlas(): HTMLCanvasElement {
   return atlas;
 }
 
-function createParticles(): Particle[] {
-  const N = 26;
-  return Array.from({ length: N }, (_, i) => {
-    const golden = i * 2.399963;
-    return {
-      poster: i % KINDS.length,
-      angle: golden + Math.sin(i * 91.7) * 0.16,
-      phase: (i / N + Math.sin(i * 47.3) * 0.015 + 1) % 1,
-      duration: 7.5 + (i % 5) * 1.1,
-      baseRotation: Math.sin(i * 63.1) * 0.85,
-      spin: (Math.sin(i * 29.7) > 0 ? 1 : -1) * (0.45 + (i % 4) * 0.3),
-      pitchFreq: 2.2 + (i % 4) * 0.8,
-      pitchPhase: i * 1.37,
-      yawFreq: 3.1 + (i % 3) * 0.9,
-      yawPhase: i * 2.11,
-      sizeMul: 0.78 + ((i * 37) % 5) * 0.11,
-    };
-  });
+// ─── WebGL Shaders ───────────────────────────────────────────────────────────
+
+// Pass 1: Subdivided 3D Card Mesh with Torus-Tube Wrapping + Cylindrical Paper Bend + Flutter
+const CARD_VERT_SHADER = `
+precision highp float;
+
+attribute vec2 aPos; // [-0.5, 0.5] subdivided grid
+attribute vec2 aUv;
+
+uniform vec2 uViewport;
+uniform vec3 uRing;      // (R/RING_SCALE, a/RING_SCALE, FOCAL_V - FOCAL_V/RING_SCALE)
+uniform vec3 uAt;        // card 3D center
+uniform vec4 uQuat;      // card 3D orientation quaternion
+uniform vec2 uDims;      // (widthRatio, heightRatio)
+uniform float uSize;     // world size
+uniform vec4 uPaper;     // (bend, axis, flutter, phase)
+uniform vec4 uTube;      // (toward, along, roll, tubeSize; tubeSize <= 0 => free flight)
+uniform vec4 uWay;       // (cosHeading, -sinHeading, pushedX, pushedY)
+
+varying vec2 vUv;
+varying vec3 vNormal;
+varying float vShown;
+
+vec3 turned(vec4 q, vec3 v) {
+  return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
 
-const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-
-const CARD_VERT_SHADER = `
-attribute vec2 aPos;
-
-uniform vec2 uResolution;
-uniform vec2 uCenter;
-uniform vec2 uSize;
-uniform vec2 uRadialDir;
-uniform float uRotZ;
-uniform float uRotX;
-uniform float uRotY;
-uniform float uPad;
-uniform float uSmearPx;
-uniform float uAberrPx;
-
-varying vec2 vCardUv;
-varying vec2 vSmearUv;
-varying vec2 vAberrUv;
-
 void main() {
-  // Expand quad slightly by uPad so radial smear & chromatic aberration bleed smoothly
-  vec2 local = aPos * (0.5 + uPad);
+  vUv = aUv;
+  vec2 drawn = aPos * uDims;
 
-  // 3D Euler rotation (yaw -> pitch -> roll) with subtle perspective foreshortening
-  float cx = cos(uRotX), sx = sin(uRotX);
-  float cy = cos(uRotY), sy = sin(uRotY);
-  float cz = cos(uRotZ), sz = sin(uRotZ);
+  // Cylindrical paper bend along uPaper.y (axis)
+  float bend = uPaper.x;
+  float axis = uPaper.y;
+  float flutter = uPaper.z;
+  float c = cos(axis);
+  float s = sin(axis);
+  float across = drawn.x * c + drawn.y * s;
+  float alongLen = -drawn.x * s + drawn.y * c;
+  float bent = across;
+  float z = 0.0;
+  float tilt = 0.0;
+  if (abs(bend) > 1e-4) {
+    float r = uDims.x / bend;
+    tilt = across / r;
+    bent = r * sin(tilt);
+    z = r * (1.0 - cos(tilt));
+  }
 
-  // Local axes in 3D before projection
-  vec3 px = vec3(local.x * uSize.x, local.y * uSize.y, 0.0);
+  // Half-sine flutter wave along the longer side
+  float k = 3.14159265 / max(uDims.x, uDims.y);
+  float wave = alongLen * k + uPaper.w;
+  z += flutter * sin(wave);
 
-  // Yaw around Y
-  vec3 p1 = vec3(px.x * cy + px.z * sy, px.y, -px.x * sy + px.z * cy);
-  // Pitch around X
-  vec3 p2 = vec3(p1.x, p1.y * cx - p1.z * sx, p1.y * sx + p1.z * cx);
-  // Roll around Z
-  vec3 p3 = vec3(p2.x * cz - p2.y * sz, p2.x * sz + p2.y * cz, p2.z);
+  vec3 lie = normalize(vec3(-sin(tilt), -flutter * k * cos(wave), cos(tilt)));
+  vec3 local = vec3(bent * c - alongLen * s, bent * s + alongLen * c, z);
+  vec3 world = uAt + turned(uQuat, local * uSize);
+  vec3 normal = normalize(turned(uQuat, vec3(lie.x * c - lie.y * s, lie.x * s + lie.y * c, lie.z)));
 
-  float persp = 900.0 / max(900.0 - p3.z, 240.0);
-  vec2 screenPos = uCenter + p3.xy * persp;
+  float shown = 1.0;
+  if (uTube.w > 0.0) {
+    float toward = uTube.x;
+    vec2 heading = uWay.xy;
+    float rc = cos(uTube.z);
+    float rs = sin(uTube.z);
+    vec2 d = vec2(drawn.x * rc - drawn.y * rs, drawn.x * rs + drawn.y * rc) * uTube.w;
+    vec2 side = vec2(-heading.y, heading.x);
+    float at = uTube.y + dot(d, heading);
+    float top = uRing.y * 1.5707963;
+    float off = uRing.y * ${(Math.PI - EXIT_ANGLE).toFixed(6)};
+    float rho = uRing.x - uRing.y;
+    float h = at;
+    vec2 goes = vec2(0.0, 1.0);
+    if (at >= 0.0) {
+      float t = 3.14159265 - min(at, off) / uRing.y;
+      float past = max(0.0, at - off);
+      goes = vec2(sin(t), -cos(t));
+      rho = uRing.x + uRing.y * cos(t) + past * goes.x;
+      h = uRing.y * sin(t) + past * goes.y;
+    }
+    vec3 tube = vec3(heading * rho + side * dot(d, side) + uWay.zw, uRing.z - uRing.y + h);
+    world = mix(tube, world, toward);
+    normal = normalize(mix(vec3(heading * -goes.y, goes.x), normal, toward));
+    shown = mix(smoothstep(0.0, 0.42 * top, at), 1.0, toward);
+  }
 
-  // Compute 2D Jacobian of UV -> screen pixels to map screen radial vector into card UV space
-  vec3 ax1 = vec3(uSize.x * cy, 0.0, -uSize.x * sy);
-  vec3 ax2 = vec3(ax1.x, -ax1.z * sx, ax1.z * cx);
-  vec2 ax = vec2(ax2.x * cz - ax2.y * sz, ax2.x * sz + ax2.y * cz);
+  vNormal = normal;
+  vShown = shown;
 
-  vec3 ay1 = vec3(0.0, uSize.y, 0.0);
-  vec3 ay2 = vec3(0.0, ay1.y * cx, ay1.y * sx);
-  vec2 ay = vec2(ay2.x * cz - ay2.y * sz, ay2.x * sz + ay2.y * cz);
-
-  float det = ax.x * ay.y - ax.y * ay.x;
-  float safeDet = (det >= 0.0 ? 1.0 : -1.0) * max(abs(det), 120.0);
-  vec2 radialUv = vec2(
-    (ay.y * uRadialDir.x - ay.x * uRadialDir.y) / safeDet,
-    (-ax.y * uRadialDir.x + ax.x * uRadialDir.y) / safeDet
-  );
-
-  vec2 smearUv = radialUv * uSmearPx;
-  float smearLen = length(smearUv);
-  if (smearLen > 0.45) smearUv *= 0.45 / smearLen;
-
-  vec2 aberrUv = radialUv * uAberrPx;
-  float aberrLen = length(aberrUv);
-  if (aberrLen > 0.18) aberrUv *= 0.18 / aberrLen;
-
-  vCardUv = local + 0.5;
-  vSmearUv = smearUv;
-  vAberrUv = aberrUv;
-
-  vec2 ndc = (screenPos / uResolution) * 2.0 - 1.0;
-  ndc.y = -ndc.y;
-  gl_Position = vec4(ndc, 0.0, 1.0);
+  // Perspective camera at (0, 0, FOCAL_V) looking toward -Z
+  float camZ = max(10.0, ${FOCAL_V.toFixed(1)} - world.z);
+  float projX = (world.x * ${FOCAL_V.toFixed(1)}) / (camZ * (uViewport.x * 0.5));
+  float projY = (world.y * ${FOCAL_V.toFixed(1)}) / (camZ * (uViewport.y * 0.5));
+  float ndcZ = clamp((camZ - 10.0) / (${(FOCAL_V * 12).toFixed(1)}) * 2.0 - 1.0, -1.0, 1.0);
+  gl_Position = vec4(projX, projY, ndcZ, 1.0);
 }
 `;
 
 const CARD_FRAG_SHADER = `
-precision mediump float;
+precision highp float;
 
 uniform sampler2D uAtlas;
 uniform vec2 uAtlasOffset;
 uniform vec2 uAtlasScale;
-uniform float uAlpha;
-uniform float uSoftness;
+uniform float uShade;
 
-varying vec2 vCardUv;
-varying vec2 vSmearUv;
-varying vec2 vAberrUv;
-
-vec4 samplePoster(vec2 uv) {
-  float edge = 0.012 + uSoftness * 0.03;
-  float mx = smoothstep(0.0, edge, uv.x) * smoothstep(1.0, 1.0 - edge, uv.x);
-  float my = smoothstep(0.0, edge, uv.y) * smoothstep(1.0, 1.0 - edge, uv.y);
-  float mask = mx * my;
-  if (mask <= 0.001) return vec4(0.0);
-  vec2 atlasUv = uAtlasOffset + clamp(uv, 0.0, 1.0) * uAtlasScale;
-  vec4 col = texture2D(uAtlas, atlasUv);
-  return vec4(col.rgb, col.a * mask);
-}
+varying vec2 vUv;
+varying vec3 vNormal;
+varying float vShown;
 
 void main() {
-  // 7-tap directional radial smear + prismatic RGB chromatic aberration
-  vec3 accum = vec3(0.0);
-  float alphaAccum = 0.0;
-  float weightSum = 0.0;
+  if (vShown < 0.004) discard;
 
-  // Orthogonal soft jitter for slight optical defocus near the portal
-  vec2 perp = vec2(-vSmearUv.y, vSmearUv.x) * (0.18 + uSoftness * 0.45);
-
-  for (int i = 0; i < 7; i++) {
-    float fi = float(i) / 6.0;
-    // Sample from current position trailing back toward the portal center
-    float t = fi * fi;
-    float w = 1.0 - fi * 0.72;
-    vec2 baseUv = vCardUv - vSmearUv * t;
-    vec2 jitter = perp * (mod(float(i), 2.0) == 0.0 ? 0.5 : -0.5) * uSoftness;
-
-    vec4 sR = samplePoster(baseUv + vAberrUv + jitter);
-    vec4 sG = samplePoster(baseUv + jitter * 0.35);
-    vec4 sB = samplePoster(baseUv - vAberrUv - jitter);
-
-    accum.r += sR.r * sR.a * w;
-    accum.g += sG.g * sG.a * w;
-    accum.b += sB.b * sB.a * w;
-    alphaAccum += ((sR.a + sG.a + sB.a) / 3.0) * w;
-    weightSum += w;
+  vec2 uv = vUv;
+  vec3 n = normalize(vNormal);
+  if (!gl_FrontFacing) {
+    uv.x = 1.0 - uv.x;
+    n = -n;
   }
 
-  float finalAlpha = (alphaAccum / weightSum) * uAlpha;
-  if (finalAlpha <= 0.004) discard;
+  vec2 atlasUv = uAtlasOffset + clamp(uv, 0.0, 1.0) * uAtlasScale;
+  vec4 col = texture2D(uAtlas, atlasUv);
 
-  vec3 finalRgb = accum / max(alphaAccum, 0.001);
-  gl_FragColor = vec4(finalRgb, finalAlpha);
+  // Subtle hairline edge definition & smooth anti-aliased border
+  vec2 edgeDist = min(vUv, 1.0 - vUv);
+  float edge = min(edgeDist.x, edgeDist.y);
+  float aa = smoothstep(0.0, 0.012, edge);
+  float rimShade = 1.0 - 0.14 * (1.0 - smoothstep(0.0, 0.018, edge));
+
+  // Directional upper-left front light
+  float lit = dot(n, normalize(vec3(-0.35, 0.5, 0.8)));
+  float dim = 1.0 - uShade * (1.0 - smoothstep(-0.1, 0.8, lit));
+
+  float a = vShown * aa;
+  if (a < 0.004) discard;
+  gl_FragColor = vec4(col.rgb * rimShade * dim * a, a);
 }
 `;
 
-const GLOW_VERT_SHADER = `
+// Pass 2: Full-screen Quad Vertex Shader
+const FULLSCREEN_VERT = `
 attribute vec2 aPos;
-uniform vec2 uResolution;
-uniform vec2 uCenter;
-uniform float uRadius;
-varying vec2 vLocal;
-
+varying vec2 vUv;
 void main() {
-  vLocal = aPos;
-  vec2 screenPos = uCenter + aPos * uRadius;
-  vec2 ndc = (screenPos / uResolution) * 2.0 - 1.0;
-  ndc.y = -ndc.y;
-  gl_Position = vec4(ndc, 0.0, 1.0);
+  vUv = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0.0, 1.0);
 }
 `;
 
-const GLOW_FRAG_SHADER = `
-precision mediump float;
-uniform float uInnerAlpha;
-uniform float uMidAlpha;
-varying vec2 vLocal;
+// Fluid Wake Advection & Curl Simulation Shader
+const WAKE_FRAG_SHADER = `
+precision highp float;
+uniform sampler2D uField;
+uniform vec2 uTexel;
+uniform vec2 uFrame;
+uniform float uDt;
+uniform vec2 uFrom;
+uniform vec2 uTo;
+uniform vec2 uForce;
+uniform float uRadius;
+uniform float uTake;
+varying vec2 vUv;
+
+vec2 at(vec2 uv) {
+  return texture2D(uField, uv).xy;
+}
 
 void main() {
-  float d = length(vLocal);
-  if (d >= 1.0) discard;
-  float a = d < 0.35
-    ? mix(uInnerAlpha, uMidAlpha, d / 0.35)
-    : mix(uMidAlpha, 0.0, (d - 0.35) / 0.65);
-  a *= (1.0 - d) * (1.0 - d * 0.35);
-  gl_FragColor = vec4(1.0, 1.0, 1.0, a);
+  vec2 uv = vUv - at(vUv) * uDt / uFrame;
+  vec2 e = vec2(uTexel.x, 0.0);
+  vec2 n = vec2(0.0, uTexel.y);
+  vec2 c = at(uv);
+  vec2 E = at(uv + e);
+  vec2 W = at(uv - e);
+  vec2 N = at(uv + n);
+  vec2 S = at(uv - n);
+  vec2 NE = at(uv + e + n);
+  vec2 NW = at(uv - e + n);
+  vec2 SE = at(uv + e - n);
+  vec2 SW = at(uv - e - n);
+
+  vec2 gathers = vec2(
+    E.x - 2.0 * c.x + W.x + 0.25 * (NE.y - NW.y - SE.y + SW.y),
+    N.y - 2.0 * c.y + S.y + 0.25 * (NE.x - NW.x - SE.x + SW.x)
+  );
+  c = (c + 0.2 * gathers) * exp(-uDt / ${WAKE_DECAY.toFixed(3)});
+
+  vec2 p = vUv * uFrame;
+  vec2 stroke = uTo - uFrom;
+  float along = clamp(dot(p - uFrom, stroke) / max(dot(stroke, stroke), 1e-6), 0.0, 1.0);
+  float d = length(p - uFrom - stroke * along);
+  c += (uForce - c) * uTake * exp(-d * d / (uRadius * uRadius)) * step(1e-3, dot(uForce, uForce));
+
+  gl_FragColor = vec4(c, (E.y - W.y) - (N.x - S.x), 1.0);
+}
+`;
+
+// Pass 3: Optical Lens + Dual-Zone Prismatic Spectral Ray Smear + Wake Refraction
+const OPTICAL_FRAG_SHADER = `
+precision highp float;
+
+uniform sampler2D uSheets;
+uniform sampler2D uWake;
+uniform float uStirred;
+uniform vec2 uNose;
+uniform vec2 uSize;
+uniform vec2 uCentre;
+uniform vec2 uRing;      // (R * dpr, a * dpr)
+uniform float uPixel;    // dpr
+uniform vec3 uPaper;
+
+varying vec2 vUv;
+
+vec4 tap(vec2 p) {
+  vec2 uv = p / uSize;
+  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
+  return texture2D(uSheets, uv);
+}
+
+// Smooth prismatic spectrum: red at 0 -> green -> blue at 1
+vec3 spectrum(float t) {
+  vec3 c = clamp(abs(mod(t * 4.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+  return mix(vec3(1.0), c, 0.85);
+}
+
+float ease(float x) {
+  x = clamp(x, 0.0, 1.0);
+  return x * x * (3.0 - 2.0 * x);
+}
+
+vec4 rays(vec2 p, vec2 dir, float reach, out vec3 cover) {
+  vec3 colour = vec3(0.0);
+  cover = vec3(0.0);
+  if (reach < 0.75 * uPixel) {
+    vec4 c = tap(p);
+    cover = vec3(c.a);
+    return c;
+  }
+  vec3 weights = vec3(0.0);
+  float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  const int MOST = 16;
+  float taps = clamp(ceil(reach / (2.5 * uPixel)), 4.0, float(MOST));
+  for (int i = 0; i < MOST; i++) {
+    if (float(i) >= taps) break;
+    float t = (float(i) + grain) / taps;
+    vec4 c = tap(p + dir * reach * (t - 0.5));
+    vec3 k = spectrum(t);
+    colour += c.rgb * k;
+    cover += c.a * k;
+    weights += k;
+  }
+  cover /= weights;
+  return vec4(colour / weights, 1.0);
+}
+
+void main() {
+  vec2 p = vUv * uSize;
+  vec2 c = p - uCentre;
+  float dist = length(c);
+  vec2 dir = dist > 0.0 ? c / dist : vec2(0.0);
+  float shorter = min(uSize.x, uSize.y);
+
+  // Magnifying center lens pull
+  float far0 = dist / shorter;
+  float pull = 0.20 * exp(-far0 * far0 / (2.0 * 0.42 * 0.42));
+
+  // Pointer fluid wake flow + curl
+  vec2 flow = vec2(0.0);
+  float curl = 0.0;
+  if (uStirred > 0.5) {
+    vec4 w = texture2D(uWake, vUv);
+    flow = w.xy;
+    curl = w.z;
+  }
+  float speed = length(flow);
+  vec2 seenAt = c * (1.0 - pull) - flow * 0.011 * uPixel;
+  float d = length(seenAt);
+
+  // Dual-zone spectral smear: intense around the torus emergence lip, subtle at screen edges, crisp between
+  float x = (d - uRing.x) / max(uRing.y, 1.0);
+  float near = exp(-pow((x + 1.0) / 0.6, 2.0));
+  vec2 e = abs(2.0 * vUv - 1.0);
+  float far = ease((max(e.x, e.y) - 0.8) / 0.2);
+  float reach = uRing.y * near * (0.24 + 0.22) + shorter * far * (0.028 + 0.03);
+
+  vec2 stretch = dir * reach;
+  if (speed > 1.0) {
+    vec2 way = flow / speed;
+    float drawn = min(speed * 0.03, (shorter / uPixel) * 0.035) * uPixel;
+    stretch += (dot(way, dir) < 0.0 ? -way : way) * drawn;
+  }
+  float drawnOut = length(stretch);
+  vec2 way = drawnOut > 0.0 ? stretch / drawnOut : dir;
+
+  // Bright white emergence light in the center hole (affects card coverage only, keeps ground clean)
+  float light = exp(-pow(d / max(0.8 * (uRing.x - uRing.y), 1.0), 2.0));
+
+  vec3 cover;
+  vec4 seen = rays(uCentre + seenAt, way, drawnOut, cover);
+  vec3 colour = uPaper * (1.0 - cover) + mix(seen.rgb, cover, light);
+
+  colour *= 1.0 + 0.035 * clamp(curl / 500.0, -1.0, 1.0);
+  if (speed > 1.0 && uStirred > 0.5) {
+    vec2 apart = (flow / speed) * 20.0 * uPixel / uSize;
+    vec3 parted = vec3(
+      length(texture2D(uWake, vUv + apart).xy),
+      speed,
+      length(texture2D(uWake, vUv - apart).xy)
+    );
+    vec2 round = (vUv * uSize - uNose) / (0.08 * shorter);
+    colour += 0.25 * exp(-dot(round, round)) * (parted - dot(parted, vec3(1.0 / 3.0))) / ${WAKE_MAX_SPEED.toFixed(1)};
+  }
+
+  // Subtle dithering to prevent banding
+  float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 17.0, vec2(0.06711056, 0.00583715))));
+  gl_FragColor = vec4(colour + (noise - 0.5) / 255.0, 1.0);
 }
 `;
 
@@ -541,6 +1277,37 @@ function createProgram(
   return prog;
 }
 
+function buildSubdividedPlane(segs: number) {
+  const verts: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  for (let iy = 0; iy <= segs; iy++) {
+    const v = iy / segs;
+    const y = 0.5 - v; // top = +0.5, bottom = -0.5
+    for (let ix = 0; ix <= segs; ix++) {
+      const u = ix / segs;
+      const x = u - 0.5;
+      verts.push(x, y);
+      uvs.push(u, v);
+    }
+  }
+  const stride = segs + 1;
+  for (let iy = 0; iy < segs; iy++) {
+    for (let ix = 0; ix < segs; ix++) {
+      const a = iy * stride + ix;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  return {
+    verts: new Float32Array(verts),
+    uvs: new Float32Array(uvs),
+    indices: new Uint16Array(indices),
+  };
+}
+
 export default function CanvasHero() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -548,46 +1315,292 @@ export default function CanvasHero() {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const particles = createParticles();
-    const order = new Int32Array(particles.length);
-    const depths = new Float32Array(particles.length);
-    for (let i = 0; i < particles.length; i++) order[i] = i;
-
     const atlasCanvas = buildPosterAtlas();
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    let raf = 0;
-    let vw = 0;
-    let vh = 0;
-    let dpr = 1;
-    let portalX = 0;
-    let portalY = 0;
-    let targetX = 0;
-    let targetY = 0;
-    let burst = 0;
+    let vw = Math.max(1, canvas.clientWidth);
+    let vh = Math.max(1, canvas.clientHeight);
+    let dpr = Math.min(window.devicePixelRatio || 1, 1.75);
     let hidden = document.hidden;
-    const start = performance.now();
+    let raf = 0;
 
+    // ─── Simulation State ────────────────────────────────────────────────────
+    const wind = createWindField(5);
+    const getTargetCount = () => (vw < 700 ? 12 : 20);
+    let frame: FrameSize = { width: vw, height: vh };
+    let simTime = 0;
+    let realTime = 0;
+    let nextId = 0;
+    let nextSpawnAt = INITIAL_DELAY;
+    let sheets: Sheet[] = [];
+
+    const avgLife = () => {
+      let sum = 0;
+      for (let i = 0; i < 64; i++) sum += buildRail(i, frame, CARD_ASPECT).life;
+      return sum / 64;
+    };
+    let spawnInterval = avgLife() / getTargetCount();
+
+    const introSpeedMul = (t: number) =>
+      1 + (INTRO_SPEED_TIMES - 1) * (1 - smoothstep(0, INTRO_SPEED_OVER, t));
+
+    const spawnSheet = (id: number, born: number): Sheet => {
+      const picture = id % KINDS.length;
+      const rail = buildRail(id, frame, CARD_ASPECT);
+      const rnd = mulberry32(Math.imul(id + 1, 3266489909));
+      return {
+        n: id,
+        picture,
+        born,
+        rail,
+        flight: bakeFlightTable({
+          air: wind,
+          seed: id,
+          heading: rail.angle,
+          roll: rail.roll,
+          from: rail.leaves,
+          t0: born / 10,
+          span: (rail.life - rail.freeAt) / 10,
+        }),
+        axis: Math.PI / 2,
+        curl: Math.PI / 2,
+        thrown: 0,
+        phase: rnd() * Math.PI * 2,
+        offset: { x: { x: 0, v: 0 }, y: { x: 0, v: 0 } },
+        felt: [0, 0],
+        turn: {
+          x: { x: 0, v: 0 },
+          y: { x: 0, v: 0 },
+          z: { x: 0, v: 0 },
+        },
+      };
+    };
+
+    const poseOf = (s: Sheet): Pose => {
+      const age = simTime - s.born;
+      const r = evalRail(s.rail, age);
+      const base = {
+        n: s.n,
+        picture: s.picture,
+        m: r.m,
+        wrapped: r.wrapped,
+        s: r.s,
+        toward: r.toward,
+        angle: s.rail.angle,
+        roll: s.rail.roll,
+        phase: s.phase + simTime * 9,
+        axis: s.axis,
+        pushed: [s.offset.x.x, s.offset.y.x] as Vec2,
+      };
+      const worldZ = FOCAL_V - FOCAL_V / r.m;
+      if (r.wrapped) {
+        return {
+          ...base,
+          x: r.x + s.offset.x.x,
+          y: r.y + s.offset.y.x,
+          q: s.rail.leaves,
+          bend: 0,
+          flutter: 0,
+          depth: worldZ,
+        };
+      }
+      const u = clamp(
+        (age - s.rail.freeAt) / Math.max(s.rail.life - s.rail.freeAt, 1e-4),
+        0,
+        1,
+      );
+      const fl = sampleFlight(s.flight, u);
+      const sc = frameScale(frame);
+      const thrown = s.thrown;
+      return {
+        ...base,
+        axis: s.curl,
+        x: r.x + fl.slipX * sc * r.m + s.offset.x.x,
+        y: r.y - fl.slipY * sc * r.m + s.offset.y.x,
+        q: mulQuat(
+          quatFromRotVec([s.turn.x.x, s.turn.y.x, s.turn.z.x]),
+          fl.q,
+        ),
+        bend: 1.5 * fl.press * (1 - thrown) + 1.5 * thrown,
+        flutter: 0.045 * fl.rush + 0.05 * thrown,
+        depth: worldZ,
+      };
+    };
+
+    const stepInteraction = (ptr: PointerState, dt: number) => {
+      const radius = Math.max(
+        PUSH_RADIUS_MIN,
+        PUSH_RADIUS_FRAC * Math.min(frame.width, frame.height),
+      );
+      const ring = ringMetrics(frame);
+      const outer = ring.R + ring.a;
+      const feltBlend = 1 - Math.exp(-dt * 8);
+
+      for (const s of sheets) {
+        const p = poseOf(s);
+        const screenPos = { x: frame.width / 2 + p.x, y: frame.height / 2 + p.y };
+        const f = pointerForce(screenPos, radius, ptr);
+        const distFromCenter = Math.hypot(
+          p.x - s.offset.x.x,
+          p.y - s.offset.y.x,
+        );
+        const reachWeight = 0.08 + 0.92 * smoothstep(0.35 * outer, 1.45 * outer, distFromCenter);
+
+        s.felt[0] += (f.fx * reachWeight - s.felt[0]) * feltBlend;
+        s.felt[1] += (f.fy * reachWeight - s.felt[1]) * feltBlend;
+        const [fx, fy] = s.felt;
+
+        s.offset.x = stepSpring(s.offset.x, fx, dt);
+        s.offset.y = stepSpring(s.offset.y, fy, dt);
+
+        const speed = Math.hypot(s.offset.x.v, s.offset.y.v);
+        const energy = Math.hypot(
+          speed,
+          0.6 * SPRING_OMEGA * Math.hypot(s.offset.x.x, s.offset.y.x),
+        );
+        const freeWeight = smoothstep(0, 0.6, simTime - s.born - s.rail.freeAt);
+        const thrownTarget = smoothstep(0, 520, energy) * freeWeight;
+        s.thrown +=
+          (thrownTarget - s.thrown) *
+          (1 - Math.exp(-dt * (thrownTarget > s.thrown ? 6 : 2.5)));
+
+        const targetCurl =
+          speed > 70
+            ? Math.atan2(-s.offset.y.v, s.offset.x.v) - s.rail.roll
+            : s.axis;
+        s.curl +=
+          Math.atan(Math.tan(targetCurl - s.curl)) * (1 - Math.exp(-dt * 3));
+
+        const torqueZ =
+          (screenPos.x - ptr.x) * fy - (screenPos.y - ptr.y) * fx;
+        const kTurn = TURN_OMEGA * TURN_OMEGA;
+        const softClip = (v: number) => TURN_LIMIT * Math.tanh(v / TURN_LIMIT);
+        const tx = -(s.offset.y.v * 0.003 + fy * 0.0008);
+        const ty = -(s.offset.x.v * 0.003 + fx * 0.0008);
+
+        s.turn.x = stepSpring(
+          s.turn.x,
+          kTurn * freeWeight * softClip(tx),
+          dt,
+          TURN_OMEGA,
+          TURN_ZETA,
+        );
+        s.turn.y = stepSpring(
+          s.turn.y,
+          kTurn * freeWeight * softClip(ty),
+          dt,
+          TURN_OMEGA,
+          TURN_ZETA,
+        );
+        s.turn.z = stepSpring(
+          s.turn.z,
+          kTurn * freeWeight * softClip(-torqueZ * 9e-6),
+          dt,
+          TURN_OMEGA,
+          TURN_ZETA,
+        );
+      }
+    };
+
+    const stepSimulation = (dt: number, ptr: PointerState) => {
+      const clampedDt = clamp(dt, 0, MAX_DT);
+      simTime += clampedDt * introSpeedMul(realTime + clampedDt * 0.5);
+      realTime += clampedDt;
+
+      while (simTime >= nextSpawnAt) {
+        sheets.push(spawnSheet(nextId++, nextSpawnAt));
+        nextSpawnAt +=
+          nextSpawnAt < INTRO_DENSE_UNTIL
+            ? spawnInterval / INTRO_DENSE_TIMES
+            : spawnInterval;
+      }
+      sheets = sheets.filter((s) => simTime - s.born < s.rail.life);
+
+      for (let rem = clampedDt; rem > 1e-9; rem -= SUBSTEP) {
+        stepInteraction(ptr, Math.min(SUBSTEP, rem));
+      }
+    };
+
+    // Pre-warm slightly so cards are already emerging on first frame (full warm for reduced motion)
+    const warmSeconds = reduced ? 14 : 2.2;
+    for (let t = 0; t < warmSeconds; t += MAX_DT) {
+      stepSimulation(MAX_DT, { x: 0, y: 0, vx: 0, vy: 0, active: false });
+    }
+
+    // ─── Pointer Tracking ────────────────────────────────────────────────────
+    const pointer: PointerState = { x: 0, y: 0, vx: 0, vy: 0, active: false };
+    let prevPtr: { x: number; y: number } | null = null;
+    let rawPtr = { x: 0, y: 0, active: false };
+
+    const onPointerMove = (e: PointerEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      rawPtr.x = e.clientX - rect.left;
+      rawPtr.y = e.clientY - rect.top;
+      rawPtr.active = true;
+    };
+    const onPointerLeave = () => {
+      rawPtr.active = false;
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      for (const s of sheets) {
+        const p = poseOf(s);
+        const sx = frame.width / 2 + p.x;
+        const sy = frame.height / 2 + p.y;
+        const dx = sx - px;
+        const dy = sy - py;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 420 && dist > 1) {
+          const impulse = (1 - dist / 420) ** 2 * 950;
+          s.offset.x.v += (dx / dist) * impulse;
+          s.offset.y.v += (dy / dist) * impulse;
+        }
+      }
+    };
+
+    // ─── WebGL Renderer Setup ────────────────────────────────────────────────
     const gl =
       (canvas.getContext("webgl2", {
         alpha: false,
-        antialias: true,
+        antialias: false,
         powerPreference: "high-performance",
       }) as WebGLRenderingContext | null) ||
       (canvas.getContext("webgl", {
         alpha: false,
-        antialias: true,
+        antialias: false,
         powerPreference: "high-performance",
       }) as WebGLRenderingContext | null);
 
     let cleanupRenderer: (() => void) | null = null;
-    let renderFrame: ((now: number) => void) | null = null;
+    let renderFrame: ((dt: number) => void) | null = null;
 
     if (gl) {
-      const cardProg = createProgram(gl, CARD_VERT_SHADER, CARD_FRAG_SHADER);
-      const glowProg = createProgram(gl, GLOW_VERT_SHADER, GLOW_FRAG_SHADER);
+      const isWebGL2 =
+        typeof WebGL2RenderingContext !== "undefined" &&
+        gl instanceof WebGL2RenderingContext;
 
-      if (cardProg && glowProg) {
+      const cardProg = createProgram(gl, CARD_VERT_SHADER, CARD_FRAG_SHADER);
+      const optProg = createProgram(gl, FULLSCREEN_VERT, OPTICAL_FRAG_SHADER);
+      const wakeProg = createProgram(gl, FULLSCREEN_VERT, WAKE_FRAG_SHADER);
+
+      if (cardProg && optProg) {
+        // Subdivided 24x24 card mesh
+        const plane = buildSubdividedPlane(24);
+        const posBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, plane.verts, gl.STATIC_DRAW);
+
+        const uvBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, uvBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, plane.uvs, gl.STATIC_DRAW);
+
+        const idxBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, plane.indices, gl.STATIC_DRAW);
+
+        // Fullscreen quad
         const quadBuf = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
         gl.bufferData(
@@ -596,8 +1609,9 @@ export default function CanvasHero() {
           gl.STATIC_DRAW,
         );
 
-        const tex = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, tex);
+        // Poster Atlas texture
+        const atlasTex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, atlasTex);
         gl.texImage2D(
           gl.TEXTURE_2D,
           0,
@@ -616,242 +1630,436 @@ export default function CanvasHero() {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         gl.generateMipmap(gl.TEXTURE_2D);
 
+        // 1x1 dummy transparent texture for wake fallback
+        const dummyTex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, dummyTex);
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA,
+          1,
+          1,
+          0,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          new Uint8Array([0, 0, 0, 0]),
+        );
+
+        // Offscreen FBO for Pass 1 (sheets)
+        let sheetsFbo: WebGLFramebuffer | null = null;
+        let sheetsTex: WebGLTexture | null = null;
+        let sheetsW = 0;
+        let sheetsH = 0;
+
+        const ensureSheetsFbo = (w: number, h: number) => {
+          if (sheetsFbo && sheetsW === w && sheetsH === h) return;
+          if (sheetsTex) gl.deleteTexture(sheetsTex);
+          if (sheetsFbo) gl.deleteFramebuffer(sheetsFbo);
+          sheetsW = w;
+          sheetsH = h;
+          sheetsTex = gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D, sheetsTex);
+          gl.texImage2D(
+            gl.TEXTURE_2D,
+            0,
+            gl.RGBA,
+            w,
+            h,
+            0,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            null,
+          );
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+          sheetsFbo = gl.createFramebuffer();
+          gl.bindFramebuffer(gl.FRAMEBUFFER, sheetsFbo);
+          gl.framebufferTexture2D(
+            gl.FRAMEBUFFER,
+            gl.COLOR_ATTACHMENT0,
+            gl.TEXTURE_2D,
+            sheetsTex,
+            0,
+          );
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        };
+
+        // Optional Half-Float Fluid Wake Ping-Pong FBOs
+        let wakeEnabled = false;
+        let wakeInternalFormat: number = gl.RGBA;
+        let wakeType: number = gl.UNSIGNED_BYTE;
+        if (wakeProg) {
+          if (isWebGL2 && gl.getExtension("EXT_color_buffer_float")) {
+            wakeEnabled = true;
+            wakeInternalFormat = (gl as WebGL2RenderingContext).RGBA16F;
+            wakeType = (gl as WebGL2RenderingContext).HALF_FLOAT;
+          } else {
+            const hf = gl.getExtension("OES_texture_half_float");
+            const hfl = gl.getExtension("OES_texture_half_float_linear");
+            const cbhf = gl.getExtension("EXT_color_buffer_half_float");
+            if (hf && hfl && cbhf) {
+              wakeEnabled = true;
+              wakeInternalFormat = gl.RGBA;
+              wakeType = hf.HALF_FLOAT_OES;
+            }
+          }
+        }
+
+        let wakeFbos: [WebGLFramebuffer, WebGLFramebuffer] | null = null;
+        let wakeTexs: [WebGLTexture, WebGLTexture] | null = null;
+        let wakeW = 0;
+        let wakeH = 0;
+        let wakePrevPos: Vec2 | null = null;
+        let wakeIdleTime = Infinity;
+        let wakeLive = false;
+        let wakeNose: Vec2 = [0, 0];
+
+        const ensureWakeFbos = (w: number, h: number) => {
+          if (!wakeEnabled) return;
+          const m = Math.max(w, h);
+          const tw = Math.max(1, Math.round((w / m) * WAKE_MAX_DIM));
+          const th = Math.max(1, Math.round((h / m) * WAKE_MAX_DIM));
+          if (wakeFbos && wakeW === tw && wakeH === th) return;
+          if (wakeTexs) {
+            gl.deleteTexture(wakeTexs[0]);
+            gl.deleteTexture(wakeTexs[1]);
+          }
+          if (wakeFbos) {
+            gl.deleteFramebuffer(wakeFbos[0]);
+            gl.deleteFramebuffer(wakeFbos[1]);
+          }
+          wakeW = tw;
+          wakeH = th;
+          const makeTarget = (): [WebGLFramebuffer, WebGLTexture] => {
+            const tex = gl.createTexture()!;
+            gl.bindTexture(gl.TEXTURE_2D, tex);
+            gl.texImage2D(
+              gl.TEXTURE_2D,
+              0,
+              wakeInternalFormat,
+              tw,
+              th,
+              0,
+              gl.RGBA,
+              wakeType,
+              null,
+            );
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+            const fbo = gl.createFramebuffer()!;
+            gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+            gl.framebufferTexture2D(
+              gl.FRAMEBUFFER,
+              gl.COLOR_ATTACHMENT0,
+              gl.TEXTURE_2D,
+              tex,
+              0,
+            );
+            gl.clearColor(0, 0, 0, 0);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            return [fbo, tex];
+          };
+          const [f0, t0] = makeTarget();
+          const [f1, t1] = makeTarget();
+          wakeFbos = [f0, f1];
+          wakeTexs = [t0, t1];
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        };
+
         const cLoc = {
           aPos: gl.getAttribLocation(cardProg, "aPos"),
-          uResolution: gl.getUniformLocation(cardProg, "uResolution"),
-          uCenter: gl.getUniformLocation(cardProg, "uCenter"),
+          aUv: gl.getAttribLocation(cardProg, "aUv"),
+          uViewport: gl.getUniformLocation(cardProg, "uViewport"),
+          uRing: gl.getUniformLocation(cardProg, "uRing"),
+          uAt: gl.getUniformLocation(cardProg, "uAt"),
+          uQuat: gl.getUniformLocation(cardProg, "uQuat"),
+          uDims: gl.getUniformLocation(cardProg, "uDims"),
           uSize: gl.getUniformLocation(cardProg, "uSize"),
-          uRadialDir: gl.getUniformLocation(cardProg, "uRadialDir"),
-          uRotZ: gl.getUniformLocation(cardProg, "uRotZ"),
-          uRotX: gl.getUniformLocation(cardProg, "uRotX"),
-          uRotY: gl.getUniformLocation(cardProg, "uRotY"),
-          uPad: gl.getUniformLocation(cardProg, "uPad"),
-          uSmearPx: gl.getUniformLocation(cardProg, "uSmearPx"),
-          uAberrPx: gl.getUniformLocation(cardProg, "uAberrPx"),
+          uPaper: gl.getUniformLocation(cardProg, "uPaper"),
+          uTube: gl.getUniformLocation(cardProg, "uTube"),
+          uWay: gl.getUniformLocation(cardProg, "uWay"),
           uAtlas: gl.getUniformLocation(cardProg, "uAtlas"),
           uAtlasOffset: gl.getUniformLocation(cardProg, "uAtlasOffset"),
           uAtlasScale: gl.getUniformLocation(cardProg, "uAtlasScale"),
-          uAlpha: gl.getUniformLocation(cardProg, "uAlpha"),
-          uSoftness: gl.getUniformLocation(cardProg, "uSoftness"),
+          uShade: gl.getUniformLocation(cardProg, "uShade"),
         };
 
-        const gLoc = {
-          aPos: gl.getAttribLocation(glowProg, "aPos"),
-          uResolution: gl.getUniformLocation(glowProg, "uResolution"),
-          uCenter: gl.getUniformLocation(glowProg, "uCenter"),
-          uRadius: gl.getUniformLocation(glowProg, "uRadius"),
-          uInnerAlpha: gl.getUniformLocation(glowProg, "uInnerAlpha"),
-          uMidAlpha: gl.getUniformLocation(glowProg, "uMidAlpha"),
+        const oLoc = {
+          aPos: gl.getAttribLocation(optProg, "aPos"),
+          uSheets: gl.getUniformLocation(optProg, "uSheets"),
+          uWake: gl.getUniformLocation(optProg, "uWake"),
+          uStirred: gl.getUniformLocation(optProg, "uStirred"),
+          uNose: gl.getUniformLocation(optProg, "uNose"),
+          uSize: gl.getUniformLocation(optProg, "uSize"),
+          uCentre: gl.getUniformLocation(optProg, "uCentre"),
+          uRing: gl.getUniformLocation(optProg, "uRing"),
+          uPixel: gl.getUniformLocation(optProg, "uPixel"),
+          uPaper: gl.getUniformLocation(optProg, "uPaper"),
         };
 
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        const wLoc = wakeProg
+          ? {
+              aPos: gl.getAttribLocation(wakeProg, "aPos"),
+              uField: gl.getUniformLocation(wakeProg, "uField"),
+              uTexel: gl.getUniformLocation(wakeProg, "uTexel"),
+              uFrame: gl.getUniformLocation(wakeProg, "uFrame"),
+              uDt: gl.getUniformLocation(wakeProg, "uDt"),
+              uFrom: gl.getUniformLocation(wakeProg, "uFrom"),
+              uTo: gl.getUniformLocation(wakeProg, "uTo"),
+              uForce: gl.getUniformLocation(wakeProg, "uForce"),
+              uRadius: gl.getUniformLocation(wakeProg, "uRadius"),
+              uTake: gl.getUniformLocation(wakeProg, "uTake"),
+            }
+          : null;
 
         const atlasScaleU = POSTER_W / ATLAS_W;
         const atlasScaleV = POSTER_H / ATLAS_H;
+        const dims: Vec2 = [CARD_ASPECT, 1];
 
-        const drawGlow = (
-          cx: number,
-          cy: number,
-          radius: number,
-          innerAlpha: number,
-          midAlpha: number,
-        ) => {
-          gl.useProgram(glowProg);
-          gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
-          gl.enableVertexAttribArray(gLoc.aPos);
-          gl.vertexAttribPointer(gLoc.aPos, 2, gl.FLOAT, false, 0, 0);
-          gl.uniform2f(gLoc.uResolution, vw, vh);
-          gl.uniform2f(gLoc.uCenter, cx, cy);
-          gl.uniform1f(gLoc.uRadius, radius);
-          gl.uniform1f(gLoc.uInnerAlpha, innerAlpha);
-          gl.uniform1f(gLoc.uMidAlpha, midAlpha);
-          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        };
+        renderFrame = (dt: number) => {
+          const cw = canvas.width;
+          const ch = canvas.height;
+          ensureSheetsFbo(cw, ch);
+          ensureWakeFbos(vw, vh);
 
-        renderFrame = (now: number) => {
-          const t = (now - start) / 1000;
-          portalX = lerp(portalX, targetX, 0.045);
-          portalY = lerp(portalY, targetY, 0.045);
-          burst = Math.max(0, burst - 0.008);
+          // Step pointer velocity
+          pointer.active = rawPtr.active;
+          const vxRaw = prevPtr && dt > 0 ? (rawPtr.x - prevPtr.x) / dt : 0;
+          const vyRaw = prevPtr && dt > 0 ? (rawPtr.y - prevPtr.y) / dt : 0;
+          pointer.vx += (vxRaw - pointer.vx) * 0.35;
+          pointer.vy += (vyRaw - pointer.vy) * 0.35;
+          pointer.x = rawPtr.x;
+          pointer.y = rawPtr.y;
+          prevPtr = pointer.active ? { x: rawPtr.x, y: rawPtr.y } : null;
 
-          gl.viewport(0, 0, canvas.width, canvas.height);
-          gl.clearColor(0xf3 / 255, 0xf4 / 255, 0xf5 / 255, 1.0);
-          gl.clear(gl.COLOR_BUFFER_BIT);
+          // Step fluid wake simulation
+          if (wakeEnabled && wakeProg && wLoc && wakeFbos && wakeTexs) {
+            wakeIdleTime += dt;
+            let from: Vec2 = [0, 0];
+            let to: Vec2 = [0, 0];
+            let force: Vec2 = [0, 0];
+            if (!pointer.active) {
+              wakePrevPos = null;
+              wakeLive = wakeIdleTime < WAKE_LIVE_TIME;
+            } else {
+              const cur: Vec2 = [pointer.x, vh - pointer.y];
+              from = wakePrevPos ?? cur;
+              to = cur;
+              wakePrevPos = cur;
+              wakeNose = [cur[0] * dpr, cur[1] * dpr];
+              const spd = Math.hypot(pointer.vx, pointer.vy);
+              if (spd >= WAKE_MIN_SPEED) {
+                wakeIdleTime = 0;
+                const scale = Math.min(1, WAKE_MAX_SPEED / spd);
+                force = [pointer.vx * scale, -pointer.vy * scale];
+                wakeLive = true;
+              } else {
+                wakeLive = wakeIdleTime < WAKE_LIVE_TIME;
+              }
+            }
 
-          const cx = vw / 2 + portalX;
-          const cy = vh / 2 + portalY;
+            if (wakeLive) {
+              gl.bindFramebuffer(gl.FRAMEBUFFER, wakeFbos[1]);
+              gl.viewport(0, 0, wakeW, wakeH);
+              gl.disable(gl.BLEND);
+              gl.useProgram(wakeProg);
+              gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+              gl.enableVertexAttribArray(wLoc.aPos);
+              gl.vertexAttribPointer(wLoc.aPos, 2, gl.FLOAT, false, 0, 0);
+              gl.activeTexture(gl.TEXTURE0);
+              gl.bindTexture(gl.TEXTURE_2D, wakeTexs[0]);
+              gl.uniform1i(wLoc.uField, 0);
+              gl.uniform2f(wLoc.uTexel, 1 / wakeW, 1 / wakeH);
+              gl.uniform2f(wLoc.uFrame, vw, vh);
+              gl.uniform1f(wLoc.uDt, dt);
+              gl.uniform2f(wLoc.uFrom, from[0], from[1]);
+              gl.uniform2f(wLoc.uTo, to[0], to[1]);
+              gl.uniform2f(wLoc.uForce, force[0], force[1]);
+              gl.uniform1f(wLoc.uRadius, 0.05 * Math.min(vw, vh));
+              gl.uniform1f(wLoc.uTake, 1 - Math.exp(-dt * 22));
+              gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-          drawGlow(cx, cy, Math.max(vw, vh) * 0.42, 0.95, 0.35);
-
-          const maxR = Math.hypot(vw, vh) / 2 + 260;
-          const baseW = clamp(Math.min(vw, vh) * 0.21, 104, 196);
-          const speedBoost = 1 + burst * 1.6;
-          const drift = t * speedBoost;
-
-          for (let i = 0; i < particles.length; i++) {
-            const p = particles[i];
-            depths[i] = (((drift / p.duration + p.phase) % 1) + 1) % 1;
+              // Swap ping-pong buffers
+              wakeFbos = [wakeFbos[1], wakeFbos[0]];
+              wakeTexs = [wakeTexs[1], wakeTexs[0]];
+            }
           }
-          order.sort((a, b) => depths[a] - depths[b]);
+
+          if (!reduced) {
+            stepSimulation(dt, pointer);
+          }
+
+          // Compute poses and sort back-to-front by world Z
+          const poses = sheets.map(poseOf);
+          poses.sort((a, b) => a.depth - b.depth);
+
+          // ── Pass 1: Render 3D Cards into Transparent RGBA FBO ──────────────
+          gl.bindFramebuffer(gl.FRAMEBUFFER, sheetsFbo);
+          gl.viewport(0, 0, cw, ch);
+          gl.clearColor(0, 0, 0, 0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          gl.enable(gl.BLEND);
+          gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // premultiplied alpha
+
+          const ring = ringMetrics(frame);
+          const cardSize = 325 * frameScale(frame);
 
           gl.useProgram(cardProg);
-          gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+          gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
           gl.enableVertexAttribArray(cLoc.aPos);
           gl.vertexAttribPointer(cLoc.aPos, 2, gl.FLOAT, false, 0, 0);
 
+          gl.bindBuffer(gl.ARRAY_BUFFER, uvBuf);
+          gl.enableVertexAttribArray(cLoc.aUv);
+          gl.vertexAttribPointer(cLoc.aUv, 2, gl.FLOAT, false, 0, 0);
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+
           gl.activeTexture(gl.TEXTURE0);
-          gl.bindTexture(gl.TEXTURE_2D, tex);
+          gl.bindTexture(gl.TEXTURE_2D, atlasTex);
           gl.uniform1i(cLoc.uAtlas, 0);
-          gl.uniform2f(cLoc.uResolution, vw, vh);
+          gl.uniform2f(cLoc.uViewport, vw, vh);
+          gl.uniform3f(
+            cLoc.uRing,
+            ring.R / RING_SCALE,
+            ring.a / RING_SCALE,
+            FOCAL_V - FOCAL_V / RING_SCALE,
+          );
+          gl.uniform2f(cLoc.uDims, dims[0], dims[1]);
+          gl.uniform1f(cLoc.uSize, cardSize);
           gl.uniform2f(cLoc.uAtlasScale, atlasScaleU, atlasScaleV);
-          gl.uniform1f(cLoc.uPad, 0.45);
+          gl.uniform1f(cLoc.uShade, 0.3);
 
-          for (let idx = 0; idx < particles.length; idx++) {
-            const i = order[idx];
-            const p = particles[i];
-            const d = depths[i];
-
-            const radius = maxR * Math.pow(d, 2.35);
-            const dirX = Math.cos(p.angle);
-            const dirY = Math.sin(p.angle);
-            const x = cx + dirX * radius;
-            const y = cy + dirY * radius;
-
-            const scale = (0.16 + Math.pow(d, 1.65) * 1.15) * p.sizeMul;
-            const w = baseW * scale * (1 + burst * 0.12);
-            const h = w * (POSTER_H / POSTER_W);
-
-            const rotZ = p.angle + p.baseRotation + d * p.spin;
-            const rotX = Math.sin(d * p.pitchFreq * Math.PI + p.pitchPhase) * 0.62;
-            const rotY = Math.cos(d * p.yawFreq * Math.PI + p.yawPhase) * 0.55;
-
-            const centerBlur = clamp((0.38 - d) / 0.38, 0, 1);
-            const smearPx =
-              (centerBlur * centerBlur * 54 + 4 + burst * centerBlur * 32) *
-              (0.45 + d * 0.8);
-            const aberrPx =
-              (2.5 + centerBlur * 16 + burst * 9) * (0.45 + d * 0.75);
-            const softness = centerBlur * 0.85 + burst * centerBlur * 0.3;
-            const fadeIn = clamp(d / 0.045, 0, 1);
-            const alpha = fadeIn * 0.98;
-
-            const col = p.poster % 4;
-            const row = Math.floor(p.poster / 4);
+          for (let i = 0; i < poses.length; i++) {
+            const p = poses[i];
+            const col = p.picture % 4;
+            const row = Math.floor(p.picture / 4);
             gl.uniform2f(
               cLoc.uAtlasOffset,
               (col * CELL_W) / ATLAS_W,
               (row * CELL_H) / ATLAS_H,
             );
-            gl.uniform2f(cLoc.uCenter, x, y);
-            gl.uniform2f(cLoc.uSize, w, h);
-            gl.uniform2f(cLoc.uRadialDir, dirX, dirY);
-            gl.uniform1f(cLoc.uRotZ, rotZ);
-            gl.uniform1f(cLoc.uRotX, rotX);
-            gl.uniform1f(cLoc.uRotY, rotY);
-            gl.uniform1f(cLoc.uSmearPx, smearPx);
-            gl.uniform1f(cLoc.uAberrPx, aberrPx);
-            gl.uniform1f(cLoc.uAlpha, alpha);
-            gl.uniform1f(cLoc.uSoftness, softness);
+            gl.uniform3f(cLoc.uAt, p.x / p.m, -p.y / p.m, FOCAL_V - FOCAL_V / p.m);
+            gl.uniform4f(cLoc.uQuat, p.q[0], p.q[1], p.q[2], p.q[3]);
+            gl.uniform4f(cLoc.uPaper, p.bend, p.axis, p.flutter, p.phase);
 
-            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+            if (p.toward < 1) {
+              gl.uniform4f(cLoc.uTube, p.toward, p.s, p.roll, cardSize);
+              gl.uniform4f(
+                cLoc.uWay,
+                Math.cos(p.angle),
+                -Math.sin(p.angle),
+                p.pushed[0] / p.m,
+                -p.pushed[1] / p.m,
+              );
+            } else {
+              gl.uniform4f(cLoc.uTube, 1, 0, 0, 0);
+              gl.uniform4f(cLoc.uWay, 1, 0, 0, 0);
+            }
+
+            gl.drawElements(
+              gl.TRIANGLES,
+              plane.indices.length,
+              gl.UNSIGNED_SHORT,
+              0,
+            );
           }
 
-          drawGlow(cx, cy, 46 + burst * 60, 0.55 + burst * 0.3, 0.15);
+          // ── Pass 2: Optical Lens + Prismatic Spectral Ray Smear ────────────
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          gl.viewport(0, 0, cw, ch);
+          gl.disable(gl.BLEND);
+          gl.useProgram(optProg);
+          gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+          gl.enableVertexAttribArray(oLoc.aPos);
+          gl.vertexAttribPointer(oLoc.aPos, 2, gl.FLOAT, false, 0, 0);
+
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, sheetsTex);
+          gl.uniform1i(oLoc.uSheets, 0);
+
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(
+            gl.TEXTURE_2D,
+            wakeLive && wakeTexs ? wakeTexs[0] : dummyTex,
+          );
+          gl.uniform1i(oLoc.uWake, 1);
+
+          gl.uniform1f(oLoc.uStirred, wakeLive ? 1 : 0);
+          gl.uniform2f(oLoc.uNose, wakeNose[0], wakeNose[1]);
+          gl.uniform2f(oLoc.uSize, cw, ch);
+          gl.uniform2f(oLoc.uCentre, cw * 0.5, ch * 0.5);
+          gl.uniform2f(oLoc.uRing, ring.R * dpr, ring.a * dpr);
+          gl.uniform1f(oLoc.uPixel, dpr);
+          gl.uniform3f(oLoc.uPaper, PAPER_RGB[0], PAPER_RGB[1], PAPER_RGB[2]);
+
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         };
 
         cleanupRenderer = () => {
-          gl.deleteTexture(tex);
+          gl.deleteTexture(atlasTex);
+          gl.deleteTexture(dummyTex);
+          if (sheetsTex) gl.deleteTexture(sheetsTex);
+          if (sheetsFbo) gl.deleteFramebuffer(sheetsFbo);
+          if (wakeTexs) {
+            gl.deleteTexture(wakeTexs[0]);
+            gl.deleteTexture(wakeTexs[1]);
+          }
+          if (wakeFbos) {
+            gl.deleteFramebuffer(wakeFbos[0]);
+            gl.deleteFramebuffer(wakeFbos[1]);
+          }
+          gl.deleteBuffer(posBuf);
+          gl.deleteBuffer(uvBuf);
+          gl.deleteBuffer(idxBuf);
           gl.deleteBuffer(quadBuf);
           gl.deleteProgram(cardProg);
-          gl.deleteProgram(glowProg);
+          gl.deleteProgram(optProg);
+          if (wakeProg) gl.deleteProgram(wakeProg);
         };
       }
     }
 
-    // Fast Canvas 2D fallback using pre-baked blur mipmaps (zero ctx.filter in loop)
+    // ─── Canvas 2D Fallback (Zero per-frame ctx.filter) ──────────────────────
     if (!renderFrame) {
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
 
-      const blurLevels = [0, 3, 7, 13];
-      const mipmaps = KINDS.map((_, idx) => {
-        const col = idx % 4;
-        const row = Math.floor(idx / 4);
-        return blurLevels.map((blur) => {
-          const pad = blur * 2;
-          const c = document.createElement("canvas");
-          c.width = POSTER_W + pad * 2;
-          c.height = POSTER_H + pad * 2;
-          const mctx = c.getContext("2d")!;
-          if (blur > 0) mctx.filter = `blur(${blur}px)`;
-          mctx.drawImage(
+      renderFrame = (dt: number) => {
+        if (!reduced) {
+          stepSimulation(dt, pointer);
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = "#f5f5f7";
+        ctx.fillRect(0, 0, vw, vh);
+
+        const poses = sheets.map(poseOf);
+        poses.sort((a, b) => a.depth - b.depth);
+        const cardSize = 325 * frameScale(frame);
+
+        for (const p of poses) {
+          const w = cardSize * CARD_ASPECT * p.m;
+          const h = cardSize * p.m;
+          const col = p.picture % 4;
+          const row = Math.floor(p.picture / 4);
+          ctx.save();
+          ctx.translate(vw / 2 + p.x, vh / 2 + p.y);
+          ctx.rotate(p.angle + p.roll);
+          ctx.globalAlpha = p.wrapped ? smoothstep(-50, 80, p.s) : 1;
+          ctx.drawImage(
             atlasCanvas,
             col * CELL_W,
             row * CELL_H,
             POSTER_W,
             POSTER_H,
-            pad,
-            pad,
-            POSTER_W,
-            POSTER_H,
-          );
-          return { canvas: c, pad };
-        });
-      });
-
-      renderFrame = (now: number) => {
-        const t = (now - start) / 1000;
-        portalX = lerp(portalX, targetX, 0.045);
-        portalY = lerp(portalY, targetY, 0.045);
-        burst = Math.max(0, burst - 0.008);
-
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = "#f3f4f5";
-        ctx.fillRect(0, 0, vw, vh);
-
-        const cx = vw / 2 + portalX;
-        const cy = vh / 2 + portalY;
-        const maxR = Math.hypot(vw, vh) / 2 + 260;
-        const baseW = clamp(Math.min(vw, vh) * 0.21, 104, 196);
-        const speedBoost = 1 + burst * 1.6;
-        const drift = t * speedBoost;
-
-        for (let i = 0; i < particles.length; i++) {
-          const p = particles[i];
-          depths[i] = (((drift / p.duration + p.phase) % 1) + 1) % 1;
-        }
-        order.sort((a, b) => depths[a] - depths[b]);
-
-        for (let idx = 0; idx < particles.length; idx++) {
-          const i = order[idx];
-          const p = particles[i];
-          const d = depths[i];
-          const radius = maxR * Math.pow(d, 2.35);
-          const x = cx + Math.cos(p.angle) * radius;
-          const y = cy + Math.sin(p.angle) * radius;
-          const scale = (0.16 + Math.pow(d, 1.65) * 1.15) * p.sizeMul;
-          const w = baseW * scale * (1 + burst * 0.12);
-          const h = w * (POSTER_H / POSTER_W);
-
-          const centerBlur = clamp((0.36 - d) / 0.36, 0, 1);
-          const level =
-            centerBlur > 0.66 ? 3 : centerBlur > 0.33 ? 2 : centerBlur > 0.08 ? 1 : 0;
-          const sprite = mipmaps[p.poster][level];
-          const padScale = w / POSTER_W;
-          const padW = sprite.pad * padScale;
-
-          ctx.save();
-          ctx.translate(x, y);
-          ctx.rotate(p.angle + p.baseRotation + d * p.spin);
-          ctx.globalAlpha = clamp(d / 0.045, 0, 1) * 0.98;
-          ctx.drawImage(
-            sprite.canvas,
-            -w / 2 - padW,
-            -h / 2 - padW,
-            w + padW * 2,
-            h + padW * 2,
+            -w / 2,
+            -h / 2,
+            w,
+            h,
           );
           ctx.restore();
         }
@@ -860,43 +2068,57 @@ export default function CanvasHero() {
 
     const resize = () => {
       dpr = Math.min(window.devicePixelRatio || 1, 1.75);
-      vw = canvas.clientWidth;
-      vh = canvas.clientHeight;
+      vw = Math.max(1, canvas.clientWidth);
+      vh = Math.max(1, canvas.clientHeight);
       canvas.width = Math.max(1, Math.round(vw * dpr));
       canvas.height = Math.max(1, Math.round(vh * dpr));
+      frame = { width: vw, height: vh };
+      spawnInterval = avgLife() / getTargetCount();
+      for (const s of sheets) {
+        const age = simTime - s.born;
+        const oldRail = s.rail;
+        s.rail = buildRail(s.n, frame, CARD_ASPECT);
+        const mappedAge =
+          age < oldRail.freeAt
+            ? (age / Math.max(oldRail.freeAt, 1e-4)) * s.rail.freeAt
+            : s.rail.freeAt +
+              ((age - oldRail.freeAt) /
+                Math.max(oldRail.life - oldRail.freeAt, 1e-4)) *
+                (s.rail.life - s.rail.freeAt);
+        s.born = simTime - mappedAge;
+      }
     };
     resize();
 
     const ro = new ResizeObserver(resize);
     ro.observe(canvas);
 
-    const onPointerMove = (e: PointerEvent) => {
-      targetX = (e.clientX / Math.max(vw, 1) - 0.5) * vw * 0.07;
-      targetY = (e.clientY / Math.max(vh, 1) - 0.5) * vh * 0.07;
-    };
-    const onPointerDown = () => {
-      burst = 1;
-    };
+    let lastTime = performance.now();
     const loop = (now: number) => {
       if (!hidden && renderFrame) {
-        renderFrame(now);
+        const dt = clamp((now - lastTime) / 1000, 0, MAX_DT);
+        lastTime = now;
+        renderFrame(dt);
         raf = requestAnimationFrame(loop);
       }
     };
+
     const onVisibilityChange = () => {
       hidden = document.hidden;
       if (!hidden && !reduced) {
+        lastTime = performance.now();
         cancelAnimationFrame(raf);
         raf = requestAnimationFrame(loop);
       }
     };
 
     window.addEventListener("pointermove", onPointerMove, { passive: true });
+    window.addEventListener("pointerleave", onPointerLeave, { passive: true });
     window.addEventListener("pointerdown", onPointerDown, { passive: true });
     document.addEventListener("visibilitychange", onVisibilityChange);
 
     if (reduced) {
-      renderFrame(start + 5200);
+      renderFrame(0);
     } else {
       raf = requestAnimationFrame(loop);
     }
@@ -905,6 +2127,7 @@ export default function CanvasHero() {
       cancelAnimationFrame(raf);
       ro.disconnect();
       window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerleave", onPointerLeave);
       window.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       cleanupRenderer?.();
@@ -914,11 +2137,11 @@ export default function CanvasHero() {
   return (
     <canvas
       ref={canvasRef}
-      aria-label="Poster cards bursting outward from the centre of the screen"
+      aria-label="Poster cards emerging from a 3D portal at the centre of the screen"
       role="img"
       className="absolute inset-0 h-full w-full"
     >
-      Poster cards flying outward from the centre.
+      Poster cards emerging outward from the centre.
     </canvas>
   );
 }
