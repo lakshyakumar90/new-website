@@ -1542,6 +1542,7 @@ type DrawCard = {
   corner: number;
   alpha: number;
   depth: number;
+  layer?: number;
   tube: [number, number, number, number];
   way: [number, number, number, number];
 };
@@ -1863,7 +1864,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         return { s, p, baseX, baseY, az, dist };
       });
 
-      const slotCount = Math.max(vw < 700 ? 20 : 34, rawEntries.length);
+      const slotCount = Math.max(vw < 700 ? 24 : 49, rawEntries.length);
       const slotAngles = Array.from(
         { length: slotCount },
         (_, i) => (i / slotCount) * Math.PI * 2,
@@ -2036,7 +2037,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       });
       ordered.sort((a, b) => a.distToGate - b.distToGate);
 
-      const cols = vw < 700 ? 4 : 5;
+      const cols = vw < 700 ? 4 : 7;
       const totalCards = ordered.length;
       const rows = Math.ceil(totalCards / cols);
 
@@ -2178,23 +2179,23 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       const tidalEnv =
         smootherstep(0.32, 0.44, pScroll) * (1 - smootherstep(0.7, 0.82, pScroll));
       const gridScale = isMobile
-        ? lerp(0.42, 0.54, gridGlide)
-        : lerp(0.52, 0.72, gridGlide);
+        ? lerp(0.44, 0.58, gridGlide)
+        : lerp(0.52, 0.78, gridGlide);
       const gridStepX = cardSize * gridScale * CARD_ASPECT * 1.07;
       const gridStepY = cardSize * gridScale * 1.06;
       const gridCenterX = isMobile
         ? 0
-        : lerp(vw * 0.01, -vw * 0.255, gridGlide);
+        : lerp(vw * 0.02, -vw * 0.14, gridGlide);
       const gridCenterY = isMobile
-        ? lerp(vh * 0.14, vh * 0.04, gridGlide)
-        : lerp(vh * 0.06, -vh * 0.01, gridGlide);
+        ? lerp(vh * 0.14, vh * 0.06, gridGlide)
+        : lerp(vh * 0.08, vh * 0.10, gridGlide);
       const gridCenterZ = isMobile
-        ? lerp(-340, -140, gridGlide)
-        : lerp(-350, -45, gridGlide);
-      // Tabletop 3D perspective: CCW +Z roll (~30 deg) pitched back -38 deg around X with subtle +Y yaw
+        ? lerp(-340, -150, gridGlide)
+        : lerp(-360, -65, gridGlide);
+      // Steep 3D receding slope perspective (pitched back -50 deg around X, +11 deg Y yaw, +31 deg CCW roll)
       const qGrid = mulQuat(
-        quatFromRotVec([-0.66, 0.16, 0]),
-        quatFromRotVec([0, 0, 0.52]),
+        quatFromRotVec([-0.86, 0.20, 0]),
+        quatFromRotVec([0, 0, 0.55]),
       );
 
       const out: DrawCard[] = [];
@@ -2228,7 +2229,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           cf.cy - rz * sinTilt,
           cf.cz + rz * cosTilt,
         ];
-        const qCyl = mulQuat(qTilt, mulQuat(quatFromRotVec([0, theta + Math.PI / 2, 0]), quatFromRotVec([0, 0, 0.16])));
+        const qCyl = mulQuat(qTilt, mulQuat(quatFromRotVec([0, theta - Math.PI / 2, 0]), quatFromRotVec([0, 0, -0.16])));
 
         // Smooth magnetic swoop from frozen portal (or far outer edge) into cylinder slot
         const gatherArc = Math.sin(uGather * Math.PI);
@@ -2277,7 +2278,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
             vh * 0.28,
           ) +
           peelWave * 12;
-        const ctrlZ = lerp(posGather[2], gridPos[2], 0.5) + 55;
+        const ctrlZ = Math.min(posGather[2], gridPos[2]) - 18;
 
         const invP = 1 - uPeel;
         const basePos: Vec3 = [
@@ -2397,6 +2398,14 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           corner,
           alpha,
           depth: worldAt[2],
+          layer:
+            uPeel >= 0.35
+              ? 0
+              : uPeel > 0.001
+                ? 2
+                : Math.cos(theta) >= 0.05
+                  ? 3
+                  : 1,
           tube: [tubeToward, c.s, c.roll, keepTube ? size : 0],
           way: [
             Math.cos(c.angle),
@@ -2407,7 +2416,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         });
       }
 
-      out.sort((a, b) => a.depth - b.depth);
+      out.sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0) || a.depth - b.depth);
       return out;
     };
 

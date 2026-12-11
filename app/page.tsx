@@ -79,7 +79,7 @@ export default function Home() {
   const line3Style = bouncyRevealStyle(scrollP, 0.9, 0.06);
   const copy1Style = bouncyRevealStyle(scrollP, 0.915, 0.055);
   const copy2Style = bouncyRevealStyle(scrollP, 0.93, 0.055);
-  const ctaStyle = bouncyRevealStyle(scrollP, 0.945, 0.055);
+  const ctaStyle = bouncyRevealStyle(scrollP, 0.93, 0.055);
   const ctaReady = scrollP > 0.955;
 
   return (
