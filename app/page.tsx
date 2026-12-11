@@ -11,6 +11,27 @@ const smootherstep = (e0: number, e1: number, x: number) => {
   return t * t * t * (t * (t * 6 - 15) + 10);
 };
 
+// Pure scroll-scrubbed bouncy & vertically-stretched bottom-up reveal (100% reversible on scroll)
+function bouncyRevealStyle(scrollP: number, start: number, span: number) {
+  const t = clamp01((scrollP - start) / span);
+  // Ease-out back curve for subtle upward overshoot (-6.5%) before settling to 0%
+  const ease = 1 - Math.pow(1 - t, 3);
+  const bounce = Math.sin(t * Math.PI) * (1 - t) * 14;
+  const yPct = (1 - ease) * 115 - bounce;
+  // Vertically stretched as it shoots out of the bottom mask, slight squash at bounce peak, settles to 1.0
+  const stretch =
+    (1 - smootherstep(0, 0.72, t)) * 0.42 -
+    Math.sin(clamp01((t - 0.55) / 0.45) * Math.PI) * 0.06;
+  const scaleY = 1 + stretch;
+  const opacity = smootherstep(0, 0.32, t);
+  return {
+    opacity,
+    transformOrigin: "50% 100%",
+    transform: `translate3d(0, ${yPct.toFixed(2)}%, 0) scaleY(${scaleY.toFixed(3)})`,
+    willChange: "transform, opacity" as const,
+  };
+}
+
 function RollNavLink({ label, href }: { label: string; href: string }) {
   return (
     <a href={href} className="app-link--roll" aria-label={label}>
@@ -51,85 +72,78 @@ export default function Home() {
     }
   }, []);
 
-  // Editorial typography floats transparently over the unified #f5f5f7 canvas once cards clear the right half
-  const panelP = smootherstep(0.8, 0.92, scrollP);
-  const textVisible = scrollP >= 0.85;
-  const ctaP = smootherstep(0.91, 0.98, scrollP);
+  // Seamless right-half curtain slides in from the right (0.74 -> 0.84) in the exact #f5f5f7 canvas color
+  const curtainP = smootherstep(0.74, 0.84, scrollP);
+  const line1Style = bouncyRevealStyle(scrollP, 0.81, 0.08);
+  const line2Style = bouncyRevealStyle(scrollP, 0.84, 0.08);
+  const line3Style = bouncyRevealStyle(scrollP, 0.87, 0.08);
+  const copy1Style = bouncyRevealStyle(scrollP, 0.895, 0.075);
+  const copy2Style = bouncyRevealStyle(scrollP, 0.915, 0.075);
+  const ctaStyle = bouncyRevealStyle(scrollP, 0.935, 0.065);
+  const ctaReady = scrollP > 0.95;
 
   return (
     <main className="relative h-[720vh] w-full bg-[#f5f5f7] text-[#1d1d1f]">
       <div className="sticky top-0 h-dvh w-full overflow-hidden">
         <CanvasHero onScrollProgress={handleScrollProgress} />
 
-        {/* Seamless transparent right-side editorial overlay over the unified #f5f5f7 canvas */}
+        {/* Seamless right-half curtain sliding from the right in the exact #f5f5f7 canvas color */}
         <aside
-          aria-hidden={panelP < 0.02}
-          className="pointer-events-none absolute inset-y-0 right-0 z-20 flex w-full flex-col justify-center bg-[#f5f5f7]/95 px-8 py-20 sm:px-14 md:w-[48%] md:bg-transparent lg:px-20"
+          aria-hidden={curtainP < 0.02}
+          className="pointer-events-none absolute inset-y-0 right-0 z-20 flex w-full flex-col justify-center bg-[#f5f5f7] px-8 py-20 sm:px-14 md:w-[49%] lg:px-20"
           style={{
-            opacity: smootherstep(0, 0.35, panelP),
-            pointerEvents: panelP > 0.8 ? "auto" : "none",
+            transform: `translate3d(${((1 - curtainP) * 100).toFixed(3)}%, 0, 0)`,
+            pointerEvents: ctaReady ? "auto" : "none",
           }}
         >
           <div className="mx-auto w-full max-w-lg">
-            <h1
-              className="text-[clamp(2.75rem,5.4vw,4.75rem)] font-medium leading-[1.02] tracking-[-0.035em] text-[#111113] transition-all duration-700 ease-out"
-              style={{
-                opacity: textVisible ? 1 : 0,
-                transform: textVisible
-                  ? "translate3d(0, 0, 0)"
-                  : "translate3d(0, 26px, 0)",
-              }}
-            >
-              Start with
-              <br />
-              the good
-              <br />
-              part
+            <h1 className="text-[clamp(2.75rem,5.4vw,4.75rem)] font-medium leading-[1.04] tracking-[-0.035em] text-[#111113]">
+              <span className="block overflow-hidden pb-[0.06em]">
+                <span className="block" style={line1Style}>
+                  Start with
+                </span>
+              </span>
+              <span className="block overflow-hidden pb-[0.06em]">
+                <span className="block" style={line2Style}>
+                  the good
+                </span>
+              </span>
+              <span className="block overflow-hidden pb-[0.08em]">
+                <span className="block" style={line3Style}>
+                  part
+                </span>
+              </span>
             </h1>
 
             <div className="mt-10 grid grid-cols-1 gap-6 text-[15px] leading-[1.55] text-[#55555b] sm:mt-14 sm:grid-cols-2 sm:gap-8">
-              <p
-                className="transition-all duration-700 ease-out"
-                style={{
-                  transitionDelay: textVisible ? "120ms" : "0ms",
-                  opacity: textVisible ? 1 : 0,
-                  transform: textVisible
-                    ? "translate3d(0, 0, 0)"
-                    : "translate3d(0, 20px, 0)",
-                }}
-              >
-                Hundreds of handcrafted motion presets, built for designers.
-              </p>
-              <p
-                className="transition-all duration-700 ease-out"
-                style={{
-                  transitionDelay: textVisible ? "240ms" : "0ms",
-                  opacity: textVisible ? 1 : 0,
-                  transform: textVisible
-                    ? "translate3d(0, 0, 0)"
-                    : "translate3d(0, 20px, 0)",
-                }}
-              >
-                Pick the movement. Drop it in your work. Skip the blank
-                timeline.
-              </p>
+              <div className="overflow-hidden">
+                <p style={copy1Style}>
+                  Hundreds of handcrafted motion presets, built for designers.
+                </p>
+              </div>
+              <div className="overflow-hidden">
+                <p style={copy2Style}>
+                  Pick the movement. Drop it in your work. Skip the blank
+                  timeline.
+                </p>
+              </div>
             </div>
 
-            <div
-              className="mt-10 sm:mt-12"
-              style={{
-                opacity: ctaP,
-                transform: `translate3d(0, ${(1 - ctaP) * 20}px, 0)`,
-                pointerEvents: ctaP > 0.5 ? "auto" : "none",
-              }}
-            >
-              <a
-                href="#work"
-                className="inline-flex items-center gap-2.5 rounded-full bg-[#111113] px-6 py-3.5 text-[14px] font-medium text-white transition-transform duration-200 hover:scale-[1.02] active:scale-[0.98]"
+            <div className="mt-10 overflow-hidden py-1 sm:mt-12">
+              <div
+                style={{
+                  ...ctaStyle,
+                  pointerEvents: ctaReady ? "auto" : "none",
+                }}
               >
-                Explore presets
-                <span aria-hidden="true">→</span>
-              </a>
+                <a
+                  href="#work"
+                  className="inline-flex items-center gap-2.5 rounded-full bg-[#111113] px-6 py-3.5 text-[14px] font-medium text-white transition-transform duration-200 hover:scale-[1.02] active:scale-[0.98]"
+                >
+                  Explore presets
+                  <span aria-hidden="true">→</span>
+                </a>
+              </div>
             </div>
           </div>
         </aside>
