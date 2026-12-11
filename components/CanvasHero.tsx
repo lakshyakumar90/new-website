@@ -1156,17 +1156,17 @@ function buildCardFragShader(isWebGL2: boolean, hasDerivatives: boolean): string
   const edgeCode =
     isWebGL2 || hasDerivatives
       ? `
-  vec2 pxUv = max(fwidth(vUv), vec2(1e-5));
-  vec2 distPx = min(vUv, 1.0 - vUv) / pxUv;
-  float edgePx = min(distPx.x, distPx.y);
-  float aa = smoothstep(0.0, 1.0, edgePx);
-  float rimShade = 1.0 - 0.12 * (1.0 - smoothstep(0.0, 1.4, edgePx));
+  vec2 pBox = abs(vUv - 0.5) - (vec2(0.5) - vec2(uCorner));
+  float sdf = length(max(pBox, 0.0)) + min(max(pBox.x, pBox.y), 0.0) - uCorner;
+  float fw = max(fwidth(sdf), 1e-4);
+  float aa = 1.0 - smoothstep(-fw, fw, sdf);
+  float rimShade = 1.0 - 0.12 * smoothstep(-2.2 * fw, 0.0, sdf);
 `
       : `
-  vec2 edgeUv = min(vUv, 1.0 - vUv);
-  float edgeDist = min(edgeUv.x, edgeUv.y);
-  float aa = smoothstep(0.0, 0.008, edgeDist);
-  float rimShade = 1.0 - 0.12 * (1.0 - smoothstep(0.0, 0.015, edgeDist));
+  vec2 pBox = abs(vUv - 0.5) - (vec2(0.5) - vec2(uCorner));
+  float sdf = length(max(pBox, 0.0)) + min(max(pBox.x, pBox.y), 0.0) - uCorner;
+  float aa = 1.0 - smoothstep(-0.008, 0.002, sdf);
+  float rimShade = 1.0 - 0.12 * smoothstep(-0.016, 0.0, sdf);
 `;
 
   return `${header}precision highp float;
@@ -1175,6 +1175,7 @@ uniform sampler2D uAtlas;
 uniform vec2 uAtlasOffset;
 uniform vec2 uAtlasScale;
 uniform float uShade;
+uniform float uCorner;
 uniform float uAlpha;
 
 ${vary} vec2 vUv;
@@ -1360,8 +1361,8 @@ void main() {
   float portalReach = uRing.y * near * 0.460 + shorter * far * 0.058 * portalW;
 
   // Subtle Premotio optical DoF softness on the outer flanks of the finned cylinder
-  float cylFlank = smoothstep(0.16, 0.48, far0);
-  float cylReach = shorter * 0.0085 * cylFlank * cylW;
+  float cylFlank = smoothstep(0.14, 0.45, far0);
+  float cylReach = shorter * 0.0115 * cylFlank * cylW;
 
   vec2 stretch = dir * (portalReach + cylReach);
   if (speed > 1.0) {
@@ -1526,6 +1527,7 @@ type DrawCard = {
   flutter: number;
   phase: number;
   size: number;
+  corner: number;
   alpha: number;
   depth: number;
   tube: [number, number, number, number];
@@ -1840,7 +1842,7 @@ export default function CanvasHero() {
         return { s, p, baseX, baseY, az, dist };
       });
 
-      const slotCount = Math.max(vw < 700 ? 16 : 26, rawEntries.length);
+      const slotCount = Math.max(vw < 700 ? 20 : 32, rawEntries.length);
       const slotAngles = Array.from(
         { length: slotCount },
         (_, i) => (i / slotCount) * Math.PI * 2,
@@ -1978,8 +1980,8 @@ export default function CanvasHero() {
       for (const c of frozenCards) {
         const screenPos = { x: c.lastScreen[0], y: c.lastScreen[1] };
         const f = pointerForce(screenPos, radius, ptr);
-        // Full 1.0x portal push when frozen before gather; refined 0.28x tactile wobble once in cylinder
-        const hoverScale = lerp(1.0, 0.28, c.lastGather);
+        // Full 1.0x portal push when frozen before gather; fades cleanly to 0 in cylinder so ring stays rock-solid
+        const hoverScale = (1 - c.lastGather) * (1 - c.lastGather);
 
         c.felt[0] += (f.fx * hoverScale - c.felt[0]) * feltBlend;
         c.felt[1] += (f.fy * hoverScale - c.felt[1]) * feltBlend;
@@ -2009,7 +2011,7 @@ export default function CanvasHero() {
           (screenPos.x - ptr.x) * fy - (screenPos.y - ptr.y) * fx;
         const kTurn = TURN_OMEGA * TURN_OMEGA;
         const softClip = (v: number) => TURN_LIMIT * Math.tanh(v / TURN_LIMIT);
-        const tiltWeight = lerp(1.0, 0.55, c.lastGather);
+        const tiltWeight = lerp(1.0, 0.14, c.lastGather);
         const tx = -(c.offset.y.v * 0.003 + fy * 0.0008);
         const ty = -(c.offset.x.v * 0.003 + fx * 0.0008);
 
@@ -2042,9 +2044,14 @@ export default function CanvasHero() {
       cardSize: number,
     ): DrawCard[] => {
       if (!frozenCards) return [];
-      const cylR = clamp(Math.min(vw, vh) * 0.3, 150, 310);
-      const cylCenterZ = -180;
-      const cylScale = vw < 700 ? 0.66 : 0.78;
+      const cylR = clamp(Math.min(vw, vh) * 0.275, 145, 290);
+      const cylCenterZ = -140;
+      const cylScale = vw < 700 ? 0.56 : 0.66;
+      // Tilt cylinder forward (~19.5 deg) so the 3D circular ring & hollow center are clearly visible
+      const tiltX = 0.34;
+      const sinTilt = Math.sin(tiltX);
+      const cosTilt = Math.cos(tiltX);
+      const qTilt = quatFromRotVec([tiltX, 0, 0]);
       // Smooth continuous Y-axis rotation on scroll once cylinder starts forming
       const cylRot = smootherstep(0.42, 1.0, pScroll) * Math.PI * 1.45;
       const out: DrawCard[] = [];
@@ -2057,15 +2064,17 @@ export default function CanvasHero() {
         );
         c.lastGather = uGather;
 
-        // Finned / book-page cylinder pose: radial spokes standing around Y-axis
+        // Tilted 3D finned / book-page cylinder pose: back half higher, front half lower
         const theta = c.slotAngle + cylRot;
+        const rx = cylR * Math.sin(theta);
+        const rz = cylR * Math.cos(theta);
         const cylPos: Vec3 = [
-          cylR * Math.sin(theta),
-          0,
-          cylCenterZ + cylR * Math.cos(theta),
+          rx,
+          -rz * sinTilt,
+          cylCenterZ + rz * cosTilt,
         ];
-        // Normal tangential (ry = theta + pi/2): front/back edge-on, left/right face-on
-        const qCyl = quatFromRotVec([0, theta + Math.PI / 2, 0]);
+        // Radial spoke orientation tilted with the cylinder ring
+        const qCyl = mulQuat(qTilt, quatFromRotVec([0, theta + Math.PI / 2, 0]));
 
         // Smooth curved flight from frozen portal world position to cylinder slot
         const basePos: Vec3 = [
@@ -2074,12 +2083,13 @@ export default function CanvasHero() {
           lerp(c.baseWorld[2], cylPos[2], uGather),
         ];
 
-        // Perspective factor at basePos for converting screen-space spring offset to world units
+        // Taper spring XY offset cleanly to 0 in the cylinder so hovered cards never break the ring
         const camZ = Math.max(10, FOCAL_V - basePos[2]);
         const mCur = FOCAL_V / camZ;
+        const offsetMask = 1 - smootherstep(0.15, 0.85, uGather);
         const worldAt: Vec3 = [
-          basePos[0] + c.offset.x.x / mCur,
-          basePos[1] - c.offset.y.x / mCur,
+          basePos[0] + (c.offset.x.x * offsetMask) / mCur,
+          basePos[1] - (c.offset.y.x * offsetMask) / mCur,
           basePos[2],
         ];
 
@@ -2099,10 +2109,10 @@ export default function CanvasHero() {
         const cylBend = 0.14 * Math.sin(theta + cylRot * 0.5);
         const bend =
           lerp(c.baseBend, cylBend, uGather) +
-          c.thrown * lerp(1.15, 0.45, uGather);
+          c.thrown * lerp(1.15, 0.22, uGather);
         const flutter =
-          lerp(c.baseFlutter, 0.012, uGather) +
-          c.thrown * lerp(0.055, 0.025, uGather);
+          lerp(c.baseFlutter, 0.01, uGather) +
+          c.thrown * lerp(0.055, 0.015, uGather);
         const [clampedBend, clampedFlutter] = clampCurvature(
           bend,
           flutter,
@@ -2111,6 +2121,7 @@ export default function CanvasHero() {
         );
 
         const size = cardSize * lerp(1.0, cylScale, uGather);
+        const corner = 0.036 * smootherstep(0.1, 0.65, uGather);
         const alpha = c.isFill ? smootherstep(0.0, 0.45, uGather) : 1.0;
 
         // Release torus-tube wrap cleanly as soon as the card begins gathering
@@ -2126,6 +2137,7 @@ export default function CanvasHero() {
           flutter: clampedFlutter,
           phase: c.basePhase + hoverClock * (0.4 + 4.5 * c.thrown),
           size,
+          corner,
           alpha,
           depth: worldAt[2],
           tube: [tubeToward, c.s / RING_SCALE, c.roll, keepTube ? size : 0],
@@ -2171,7 +2183,7 @@ export default function CanvasHero() {
           const dist = Math.hypot(dx, dy);
           if (dist < 420 && dist > 1) {
             const impulse =
-              (1 - dist / 420) ** 2 * lerp(950, 320, c.lastGather);
+              (1 - dist / 420) ** 2 * 950 * (1 - c.lastGather) ** 2;
             c.offset.x.v += (dx / dist) * impulse;
             c.offset.y.v += (dy / dist) * impulse;
           }
@@ -2485,6 +2497,7 @@ export default function CanvasHero() {
           uAtlasOffset: gl.getUniformLocation(cardProg, "uAtlasOffset"),
           uAtlasScale: gl.getUniformLocation(cardProg, "uAtlasScale"),
           uShade: gl.getUniformLocation(cardProg, "uShade"),
+          uCorner: gl.getUniformLocation(cardProg, "uCorner"),
           uAlpha: gl.getUniformLocation(cardProg, "uAlpha"),
         };
 
@@ -2670,6 +2683,7 @@ export default function CanvasHero() {
                 flutter: p.flutter,
                 phase: p.phase,
                 size: cardSize,
+                corner: 0,
                 alpha: 1,
                 depth: p.depth,
                 tube: [p.toward, p.s / RING_SCALE, p.roll, tubeActive ? cardSize : 0],
@@ -2750,6 +2764,7 @@ export default function CanvasHero() {
             gl.uniform4f(cLoc.uTube, p.tube[0], p.tube[1], p.tube[2], p.tube[3]);
             gl.uniform4f(cLoc.uWay, p.way[0], p.way[1], p.way[2], p.way[3]);
             gl.uniform2f(cLoc.uDepthSlot, i, totalSlots);
+            gl.uniform1f(cLoc.uCorner, p.corner);
             gl.uniform1f(cLoc.uAlpha, p.alpha);
 
             gl.drawElements(
