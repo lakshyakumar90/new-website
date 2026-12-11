@@ -1476,7 +1476,7 @@ export default function CanvasHero() {
 
     // ─── Simulation State ────────────────────────────────────────────────────
     const wind = createWindField(5);
-    const getTargetCount = () => (vw < 700 ? 12 : 20);
+    const getTargetCount = () => (vw < 700 ? 16 : 28);
     let frame: FrameSize = { width: vw, height: vh };
     let simTime = 0;
     let nextId = 0;
@@ -2206,7 +2206,7 @@ export default function CanvasHero() {
             }
           }
 
-          const simDt = reduced ? 0 : dt * 0.72;
+          const simDt = reduced ? 0 : dt * 0.86;
           if (!reduced) {
             stepSimulation(simDt, pointer);
           }
@@ -2346,7 +2346,7 @@ export default function CanvasHero() {
 
       renderFrame = (dt: number) => {
         if (!reduced) {
-          stepSimulation(dt * 0.72, pointer);
+          stepSimulation(dt * 0.86, pointer);
         }
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.fillStyle = "#f5f5f7";
