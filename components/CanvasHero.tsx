@@ -1814,24 +1814,24 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
     };
 
     const buildChoreoCards = (): ChoreoCard[] => {
-      const cols = vw < 700 ? 4 : 5;
-      const rows = vw < 700 ? 4 : 5;
+      const cols = vw < 700 ? 4 : 6;
+      const rows = vw < 700 ? 5 : 6;
       const count = cols * rows;
       const list: ChoreoCard[] = [];
       for (let i = 0; i < count; i++) {
-        // Assign grid slots in diagonal wave order (top-left -> bottom-right) so ring-ordered peel
-        // lays cards down sequentially without ever crossing paths!
         const col = i % cols;
         const row = Math.floor(i / cols);
-        const gatherOrder = ((i * 5) % count) / Math.max(count - 1, 1);
+        const gatherOrder = ((i * 7) % count) / Math.max(count - 1, 1);
         const peelOrder = i / Math.max(count - 1, 1);
+        // Latin-style stride so adjacent grid neighbors never duplicate the same poster
+        const picture = (row * 3 + col) % KINDS.length;
         list.push({
           index: i,
-          picture: i % KINDS.length,
+          picture,
           col,
           row,
           gatherStart: 0.02 + gatherOrder * 0.16,
-          peelStart: 0.44 + peelOrder * 0.28,
+          peelStart: 0.43 + peelOrder * 0.27,
           smooth: null,
           hoverLift: 0,
         });
@@ -1880,26 +1880,27 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       if (!frozenPortalPoses) capturePortalSnapshot();
       const portalPoses = frozenPortalPoses ?? [];
       const count = choreoCards.length;
-      const cols = vw < 700 ? 4 : 5;
+      const cols = vw < 700 ? 4 : 6;
       const rows = Math.ceil(count / cols);
       const sc = frameScale(frame);
 
       // Stage 1 & 2: Elevated 3D Circular Rolodex Cylinder (tilted +0.26 rad so back arc rises above front arc!)
       const cylExpand = smootherstep(0.36, 0.56, p);
       const cylR =
-        clamp(Math.min(vw, vh) * 0.265, 130, 295) * lerp(1.0, 1.14, cylExpand);
+        clamp(Math.min(vw, vh) * 0.27, 135, 305) * lerp(1.0, 1.14, cylExpand);
       const cylSpin = p * Math.PI * 1.05 + choreoTime * 0.12;
       const cylPitch = quatFromEulerXYZ(0.26, 0, 0);
-      const cylScale = vw < 700 ? 0.58 : 0.68;
+      const cylScale = vw < 700 ? 0.56 : 0.66;
 
-      // Stage 4: Perspective Tabletop Tilted Grid receding toward upper-left, foreground cards large & crisp
-      const gridQ = quatFromEulerXYZ(-0.56, 0.22, 0.30);
-      const gridScale = vw < 700 ? 0.54 : 0.68;
-      const stepX = cardSize * gridScale * CARD_ASPECT * 1.12;
-      const stepY = cardSize * gridScale * 1.12;
-      const gridCenterX = vw < 768 ? 0 : -vw * 0.27;
-      const gridCenterY = vw < 768 ? vh * 0.12 : vh * 0.03;
-      const gridCenterZ = vw < 768 ? -180 : 15;
+      // Stage 4: Dramatic Diagonal Isometric Perspective Grid — starts wider, then glides slightly left as right panel expands
+      const panelExpand = smootherstep(0.76, 0.96, p);
+      const gridQ = quatFromEulerXYZ(-0.60, 0.34, 0.54);
+      const gridScale = vw < 700 ? 0.58 : 0.78;
+      const stepX = cardSize * gridScale * CARD_ASPECT * 1.09;
+      const stepY = cardSize * gridScale * 1.08;
+      const gridCenterX = vw < 768 ? 0 : lerp(-vw * 0.13, -vw * 0.23, panelExpand);
+      const gridCenterY = vw < 768 ? vh * 0.12 : vh * 0.02;
+      const gridCenterZ = vw < 768 ? -160 : 55;
       const gridNormal = rotateByQuat(gridQ, [0, 0, 1]);
 
       const cornerRadius = 0.04 * smootherstep(0.08, 0.36, p);
@@ -1908,7 +1909,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       for (let i = 0; i < count; i++) {
         const card = choreoCards[i];
         const paired = i < portalPoses.length ? portalPoses[i] : null;
-        const picture = paired ? paired.picture : card.picture;
+        const picture = paired && p < 0.44 ? paired.picture : card.picture;
 
         // 1) Cylinder Pose — back cards rise gently above front cards to show the open 3D ring
         const angle = (i / count) * Math.PI * 2 + cylSpin + Math.PI;
@@ -2780,7 +2781,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       canvas.height = Math.max(1, Math.round(vh * dpr));
       frame = { width: vw, height: vh };
       spawnInterval = avgLife() / getTargetCount();
-      if (choreoCards.length !== (vw < 700 ? 16 : 25)) {
+      if (choreoCards.length !== (vw < 700 ? 20 : 36)) {
         choreoCards = buildChoreoCards();
       }
       targetScrollP = getScrollProgress();
