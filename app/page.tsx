@@ -103,7 +103,7 @@ export default function Home() {
   const ctaReady = scrollP > 0.94;
 
   return (
-    <main className="relative h-[800vh] w-full bg-[#f5f5f7] text-[#1d1d1f]">
+    <main className="relative h-[900vh] w-full bg-[#f5f5f7] text-[#1d1d1f]">
       <div className="sticky top-0 h-dvh w-full overflow-hidden">
         <CanvasHero onScrollProgress={handleScrollProgress} />
 
