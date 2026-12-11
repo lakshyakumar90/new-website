@@ -19,6 +19,34 @@ const smoother = (e0: number, e1: number, x: number) => {
   return t * t * t * (t * (t * 6 - 15) + 10);
 };
 
+// Underdamped spring curve for bouncy heading rise-from-below with subtle overshoot
+function springRise(t: number): number {
+  const x = clamp01(t);
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  // Smooth ease-in into damped spring overshoot (~1.09 peak around t=0.68 -> settles to 1.0)
+  return 1 - Math.exp(-5.4 * x) * Math.cos(Math.PI * 2.15 * x);
+}
+
+function ArrowRightIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      className={className}
+    >
+      <path
+        d="M3.25 8H12.75M12.75 8L8.75 4M12.75 8L8.75 12"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export default function Home() {
   const headerRef = useRef<HTMLElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -51,37 +79,53 @@ export default function Home() {
         overall > 0.005 ? "visible" : "hidden";
     }
 
+    // Heading ONLY: bouncy rise from below with elastic vertical font stretch & settle
     let flatIdx = 0;
     HEADLINE_LINES.forEach((line) => {
       line.forEach(() => {
         const el = wordRefs.current[flatIdx];
         if (el) {
-          const start = 0.77 + flatIdx * 0.026;
-          const w = smoother(start, start + 0.095, p);
-          el.style.opacity = w.toFixed(3);
-          el.style.transform = `translate3d(${((1 - w) * 18).toFixed(2)}px, ${((1 - w) * 14).toFixed(2)}px, 0)`;
+          const start = 0.77 + flatIdx * 0.025;
+          const raw = clamp01((p - start) / 0.13);
+          const spring = springRise(raw);
+          const fade = smooth(0, 0.35, raw);
+
+          // Rise from 72px below with slight spring overshoot (-6px -> 0)
+          const translateY = (1 - spring) * 72;
+          // Stretch tall vertically during launch, subtly squash on bounce rebound, settle cleanly to 1.0
+          const launchStretch = Math.sin(Math.PI * clamp01(raw / 0.62)) * 0.28;
+          const reboundSquash =
+            raw > 0.55
+              ? -Math.sin(Math.PI * clamp01((raw - 0.55) / 0.45)) * 0.065
+              : 0;
+          const scaleY = 1 + launchStretch + reboundSquash;
+          const scaleX = 1 - launchStretch * 0.26 - reboundSquash * 0.35;
+
+          el.style.opacity = fade.toFixed(3);
+          el.style.transform = `translate3d(0, ${translateY.toFixed(2)}px, 0) scale3d(${scaleX.toFixed(4)}, ${scaleY.toFixed(4)}, 1)`;
         }
         flatIdx++;
       });
     });
 
+    // Subcopy & CTA stay clean & calm (no stretch/bounce on body copy)
     if (copyRef.current) {
-      const c = smoother(0.86, 0.96, p);
+      const c = smoother(0.87, 0.96, p);
       copyRef.current.style.opacity = c.toFixed(3);
-      copyRef.current.style.transform = `translate3d(0, ${((1 - c) * 18).toFixed(2)}px, 0)`;
+      copyRef.current.style.transform = `translate3d(0, ${((1 - c) * 16).toFixed(2)}px, 0)`;
     }
 
     if (ctaRef.current) {
       const b = smoother(0.90, 0.985, p);
       ctaRef.current.style.opacity = b.toFixed(3);
-      ctaRef.current.style.transform = `translate3d(0, ${((1 - b) * 14).toFixed(2)}px, 0)`;
+      ctaRef.current.style.transform = `translate3d(0, ${((1 - b) * 12).toFixed(2)}px, 0)`;
     }
   }, []);
 
   let wordCounter = 0;
 
   return (
-    <div className="relative h-[600vh] w-full bg-[#f5f5f7] text-[#1d1d1f]">
+    <div className="relative h-[760vh] w-full bg-[#f5f5f7] text-[#1d1d1f]">
       <div className="sticky top-0 h-dvh w-full overflow-hidden">
         <CanvasHero onScrollProgress={handleScrollProgress} />
 
@@ -143,9 +187,12 @@ export default function Home() {
         >
           <div className="w-full max-w-md md:w-1/2 md:max-w-none md:px-14 lg:px-20 xl:px-24">
             <div className="max-w-lg">
-              <h1 className="text-[clamp(2.75rem,5.8vw,5.25rem)] leading-[0.95] font-medium tracking-[-0.04em] text-[#1d1d1f]">
+              <h1 className="text-[clamp(2.75rem,5.8vw,5.25rem)] leading-[0.98] font-medium tracking-[-0.04em] text-[#1d1d1f]">
                 {HEADLINE_LINES.map((line, lIdx) => (
-                  <span key={lIdx} className="block">
+                  <span
+                    key={lIdx}
+                    className="block overflow-hidden py-[0.06em]"
+                  >
                     {line.map((word) => {
                       const idx = wordCounter++;
                       return (
@@ -156,6 +203,7 @@ export default function Home() {
                           }}
                           style={{
                             opacity: 0,
+                            transformOrigin: "left bottom",
                             willChange: "opacity, transform",
                           }}
                           className="mr-[0.22em] inline-block"
@@ -171,7 +219,7 @@ export default function Home() {
               <div
                 ref={copyRef}
                 style={{ opacity: 0, willChange: "opacity, transform" }}
-                className="mt-8 grid grid-cols-1 gap-5 text-[14px] leading-relaxed text-[#1d1d1f]/75 sm:grid-cols-2"
+                className="mt-7 grid grid-cols-1 gap-5 text-[14px] leading-relaxed text-[#1d1d1f]/75 sm:grid-cols-2"
               >
                 <p>
                   Handcrafted motion systems and tactile digital posters, built
@@ -193,10 +241,13 @@ export default function Home() {
                   onClick={() =>
                     window.scrollTo({ top: 0, behavior: "smooth" })
                   }
-                  className="inline-flex items-center gap-2 rounded-full bg-[#1d1d1f] px-5 py-2.5 text-[13px] font-medium text-white transition-transform hover:scale-[1.02] active:scale-[0.98]"
+                  className="cta-bouncy-btn inline-flex cursor-pointer items-center gap-2.5 rounded-full bg-[#1d1d1f] px-5 py-2.5 text-[13px] font-medium text-white hover:bg-[#111113]"
                 >
-                  Back to portal
-                  <span aria-hidden="true">↑</span>
+                  <span>Explore work</span>
+                  <span className="relative inline-flex h-4 w-4 items-center justify-center overflow-hidden">
+                    <ArrowRightIcon className="cta-arrow-out h-3.5 w-3.5" />
+                    <ArrowRightIcon className="cta-arrow-in absolute inset-0 m-auto h-3.5 w-3.5" />
+                  </span>
                 </button>
               </div>
             </div>

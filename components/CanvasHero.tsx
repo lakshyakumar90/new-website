@@ -1888,7 +1888,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       const cylExpand = smootherstep(0.36, 0.56, p);
       const cylR =
         clamp(Math.min(vw, vh) * 0.27, 135, 305) * lerp(1.0, 1.14, cylExpand);
-      const cylSpin = p * Math.PI * 1.05 + choreoTime * 0.12;
+      const cylSpin = p * Math.PI * 0.95 + choreoTime * 0.08;
       const cylPitch = quatFromEulerXYZ(0.26, 0, 0);
       const cylScale = vw < 700 ? 0.56 : 0.66;
 
@@ -2576,16 +2576,16 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
             }
           }
 
-          // Silky inertial scroll damping (liquid-smooth both scrolling down & back up)
+          // Deliberate, silky inertial scroll damping (smooth & unhurried both down and up)
           const prevScroll = smoothScrollP;
           if (dt > 0) {
-            const sAlpha = 1 - Math.exp(-dt * 6.0);
+            const sAlpha = 1 - Math.exp(-dt * 4.2);
             smoothScrollP += (targetScrollP - smoothScrollP) * sAlpha;
             if (Math.abs(targetScrollP - smoothScrollP) < 1e-4) {
               smoothScrollP = targetScrollP;
             }
             const rawVel = (smoothScrollP - prevScroll) / dt;
-            scrollVel += (rawVel - scrollVel) * (1 - Math.exp(-dt * 8));
+            scrollVel += (rawVel - scrollVel) * (1 - Math.exp(-dt * 6.5));
           } else {
             smoothScrollP = targetScrollP;
           }
@@ -2600,13 +2600,13 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           if (!reduced) {
             const atTop = targetScrollP <= 0.001 && smoothScrollP <= 0.0015;
             if (atTop) {
-              // Back at top: release snapshot and resume endless center-portal fountain!
+              // Back at top: release snapshot and resume endless center-portal fountain at a calmer 0.68x pace
               frozenPortalPoses = null;
-              stepSimulation(dt, pointer);
+              stepSimulation(dt * 0.68, pointer);
             } else {
               // Scrolled away from top: freeze portal fountain completely (zero clashing/stuttering)
               if (!frozenPortalPoses) capturePortalSnapshot();
-              choreoTime += clamp(dt, 0, MAX_DT);
+              choreoTime += clamp(dt * 0.72, 0, MAX_DT);
             }
           }
 

@@ -18,3 +18,54 @@ body {
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
   overscroll-behavior: none;
 }
+
+/* Tactile stretchy-bounce CTA button & right-exit / left-reentry arrow loop */
+@keyframes cta-rubber-bounce {
+  0% {
+    transform: scale3d(1, 1, 1);
+  }
+  28% {
+    transform: scale3d(1.09, 0.91, 1);
+  }
+  52% {
+    transform: scale3d(0.97, 1.05, 1);
+  }
+  74% {
+    transform: scale3d(1.045, 0.985, 1);
+  }
+  100% {
+    transform: scale3d(1.03, 1.03, 1);
+  }
+}
+
+.cta-bouncy-btn {
+  transition: transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 220ms ease;
+  will-change: transform;
+}
+
+.cta-bouncy-btn:hover {
+  animation: cta-rubber-bounce 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.cta-bouncy-btn:active {
+  animation: none;
+  transform: scale3d(0.95, 0.97, 1);
+}
+
+.cta-arrow-out {
+  transform: translate3d(0, 0, 0);
+  transition: transform 420ms cubic-bezier(0.34, 1.38, 0.64, 1);
+}
+
+.cta-arrow-in {
+  transform: translate3d(-155%, 0, 0);
+  transition: transform 420ms cubic-bezier(0.34, 1.38, 0.64, 1);
+}
+
+.cta-bouncy-btn:hover .cta-arrow-out {
+  transform: translate3d(155%, 0, 0);
+}
+
+.cta-bouncy-btn:hover .cta-arrow-in {
+  transform: translate3d(0, 0, 0);
+}
