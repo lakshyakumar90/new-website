@@ -2028,7 +2028,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       // Every card rotates around the cylinder and releases from the FRONT gate (GATE_THETA = 0.28 rad)
       // Dedicated cylinder rotation (PRE_PEEL_ROT = 1.35 rad) runs cleanly during p = 0.28 -> 0.48 before peel begins,
       // then during peel (p = 0.48 -> 0.76), cylRot advances a full 2*PI so every card hits the front gate at its peelStart!
-      const GATE_THETA = 0.28; // sin(0.28) = +0.28 (front-right center), cos(0.28) = +0.96 (facing viewer)
+      const GATE_THETA = 0.25; // sin(0.25) = +0.25 (front center-right), cos(0.25) = +0.97 (facing viewer)
       const PRE_PEEL_ROT = 1.35; // noticeable full-cylinder spin beat before any card peels off
       const ordered = cards.map((c, idx) => {
         const thetaAtPeelStart = c.slotAngle + PRE_PEEL_ROT;
@@ -2158,41 +2158,42 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         return preRot + peelRot;
       };
 
-      // Upright symmetrical finned carousel matching Premotio, easing slightly forward & down as it unfurls
+      // Bottom-tilted finned carousel matching Premotio: approaches camera, grows larger, and rotates as it unfurls
       const evalCylFrame = (p: number) => {
-        const approach = smootherstep(0.46, 0.78, p);
-        const tiltX = lerp(0.14, 0.20, approach);
-        const r = clamp(Math.min(vw, vh) * lerp(0.26, 0.30, approach), 145, 290);
-        const cx = vw < 768 ? 0 : lerp(0, vw * 0.04, approach);
-        const cy = lerp(-vh * 0.02, -vh * 0.10, approach);
-        const cz = lerp(-125, 35, approach);
+        const approach = smootherstep(0.42, 0.78, p);
+        const tiltX = lerp(0.24, 0.36, approach);
+        const r = clamp(Math.min(vw, vh) * lerp(0.25, 0.31, approach), 145, 300);
+        const cx = vw < 768 ? 0 : lerp(0, vw * 0.05, approach);
+        const cy = lerp(-vh * 0.03, -vh * 0.11, approach);
+        const cz = lerp(-150, 155, approach);
         const sc =
           vw < 700
-            ? lerp(0.56, 0.70, approach)
-            : lerp(0.66, 0.80, approach);
+            ? lerp(0.54, 0.74, approach)
+            : lerp(0.62, 0.84, approach);
         const rot = evalCylRot(p);
         return { r, cx, cy, cz, sc, rot, tiltX };
       };
 
-      // Editorial left-half diagonal 3D grid (gentle perspective matching Premotio, full-bleed across left 50%)
+      // Editorial diagonal 3D grid: starts anchored under the header Contact area (top-center-right),
+      // then glides smoothly into full-bleed left 50% as the approaching cylinder unfurls
       const isMobile = vw < 768;
       const gridGlide = smootherstep(0.48, 0.86, pScroll);
       const tidalEnv =
         smootherstep(0.48, 0.58, pScroll) * (1 - smootherstep(0.84, 0.92, pScroll));
       const gridScale = isMobile
-        ? lerp(0.54, 0.72, gridGlide)
-        : lerp(0.68, 0.83, gridGlide);
+        ? lerp(0.48, 0.72, gridGlide)
+        : lerp(0.56, 0.83, gridGlide);
       const gridStepX = cardSize * gridScale * CARD_ASPECT * 1.09;
       const gridStepY = cardSize * gridScale * 1.08;
       const gridCenterX = isMobile
-        ? 0
-        : lerp(-vw * 0.08, -vw * 0.215, gridGlide);
+        ? lerp(vw * 0.12, 0, gridGlide)
+        : lerp(vw * 0.32, -vw * 0.215, gridGlide);
       const gridCenterY = isMobile
-        ? lerp(vh * 0.14, vh * 0.02, gridGlide)
-        : lerp(vh * 0.12, -vh * 0.015, gridGlide);
+        ? lerp(vh * 0.06, vh * 0.02, gridGlide)
+        : lerp(-vh * 0.04, -vh * 0.015, gridGlide);
       const gridCenterZ = isMobile
-        ? lerp(-240, -90, gridGlide)
-        : lerp(-180, -20, gridGlide);
+        ? lerp(-280, -90, gridGlide)
+        : lerp(-280, -20, gridGlide);
       // Clean editorial 3D angle (-19 deg X pitch, +11 deg Y yaw, +26 deg CCW roll) so portrait cards stay crisp & bold
       const qGrid = mulQuat(
         quatFromRotVec([-0.34, 0.20, 0]),
@@ -2271,15 +2272,15 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         // Wavy S-curve Quadratic Bezier arch lifting from the front of the cylinder and sweeping gracefully into the left grid
         const peelArc = Math.sin(uPeel * Math.PI);
         const peelWave = Math.sin(uPeel * Math.PI * 2);
-        const ctrlX = lerp(posGather[0], gridPos[0], 0.46) + peelWave * 36;
+        const ctrlX = lerp(posGather[0], gridPos[0], 0.48) + vw * 0.05 + peelWave * 30;
         const ctrlY =
           clamp(
-            Math.max(posGather[1], gridPos[1]) + vh * 0.12,
-            vh * 0.10,
-            vh * 0.24,
+            Math.max(posGather[1], gridPos[1]) + vh * 0.14,
+            vh * 0.12,
+            vh * 0.26,
           ) +
-          peelWave * 22;
-        const ctrlZ = Math.max(posGather[2], gridPos[2]) + 75;
+          peelWave * 20;
+        const ctrlZ = lerp(posGather[2], gridPos[2], 0.45) + 45;
 
         const invP = 1 - uPeel;
         const basePos: Vec3 = [
