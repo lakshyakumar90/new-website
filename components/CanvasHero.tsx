@@ -65,6 +65,23 @@ type Rail = {
   reach: number;
 };
 
+type AeroState = {
+  at: Vec3;
+  bend: number;
+  bends: number;
+  axis: number;
+  flutter: number;
+  flutters: number;
+  phase: number;
+};
+
+type PaperSmooth = {
+  bend: number;
+  flutter: number;
+  axis: number;
+  phase: number;
+};
+
 type Sheet = {
   n: number;
   picture: number;
@@ -78,6 +95,8 @@ type Sheet = {
   offset: { x: Spring1D; y: Spring1D };
   felt: Vec2;
   turn: { x: Spring1D; y: Spring1D; z: Spring1D };
+  aero: AeroState | null;
+  smooth: PaperSmooth | null;
 };
 
 type Pose = {
@@ -134,18 +153,23 @@ const FLIGHT_STEPS = 480;
 const FLIGHT_SAMPLE_STEP = 4;
 const FLIGHT_SAMPLES = FLIGHT_STEPS / FLIGHT_SAMPLE_STEP; // 120
 const WIND_FLOW = 1000;
-const WIND_TURB = 0.22;
-const WIND_SWIRL = 2.6;
-const WIND_WAVELENGTH = 620;
+const WIND_TURB = 0.25;
+const WIND_SWIRL = 2.8;
+const WIND_WAVELENGTH = 580;
+
+// Velocity-driven paper bend & flutter constants
+const AERO_FULL_SPEED = 2200;
+const AERO_BEND = 1.25;
+const AERO_FLUTTER = 0.075;
+const AERO_TAKES = 10;
+const AERO_LETS = 5;
+const AERO_SWING = 4;
+const PAPER_FOLLOW_TAU = 0.08;
 
 // Simulation & spring constants
 const SUBSTEP = 1 / 120;
 const MAX_DT = 0.1;
 const INITIAL_DELAY = 0.2;
-const INTRO_DENSE_UNTIL = 2.6;
-const INTRO_DENSE_TIMES = 1.8;
-const INTRO_SPEED_TIMES = 6;
-const INTRO_SPEED_OVER = 2.5;
 const DETACH_BLEND = 0.4;
 
 const PUSH_RADIUS_FRAC = 0.42;
@@ -175,6 +199,29 @@ const smoothstep = (e0: number, e1: number, x: number) => {
   const t = clamp((x - e0) / (e1 - e0), 0, 1);
   return t * t * (3 - 2 * t);
 };
+const wrapHalfPi = (a: number) => Math.atan2(Math.sin(2 * a), Math.cos(2 * a)) * 0.5;
+const wrapPi = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
+function softCap(v: number, limit: number, knee: number): number {
+  if (knee <= 0) return Math.min(v, limit);
+  if (v <= limit - knee) return v;
+  if (v >= limit + knee) return limit;
+  return limit - ((limit + knee - v) ** 2) / (4 * knee);
+}
+
+function clampCurvature(
+  bend: number,
+  flutter: number,
+  w: number,
+  h: number,
+): [number, number] {
+  const k = Math.PI / Math.max(w, h);
+  const curv = Math.abs(bend) / w + Math.abs(flutter) * k * k;
+  const maxCurv = 1 / (0.45 * w);
+  if (curv <= maxCurv * 0.5) return [bend, flutter];
+  const s = softCap(curv, maxCurv, maxCurv * 0.5) / curv;
+  return [bend * s, flutter * s];
+}
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -255,6 +302,55 @@ function nlerpQuat(a: Quat, b: Quat, t: number): Quat {
     a[2] * (1 - t) + b[2] * sign * t,
     a[3] * (1 - t) + b[3] * sign * t,
   ]);
+}
+
+function critDamp(val: number, vel: number, target: number, dt: number): [number, number] {
+  const rate = Math.abs(target) > Math.abs(val) ? AERO_TAKES : AERO_LETS;
+  const diff = val - target;
+  const tmp = vel + rate * diff;
+  const exp = Math.exp(-rate * dt);
+  return [target + (diff + tmp * dt) * exp, (vel - rate * tmp * dt) * exp];
+}
+
+function stepAero(
+  prev: AeroState | null,
+  at: Vec3,
+  q: Quat,
+  dt: number,
+): AeroState {
+  if (!prev) {
+    return { at, bend: 0, bends: 0, axis: 0, flutter: 0, flutters: 0, phase: 0 };
+  }
+  if (dt <= 0) return { ...prev, at };
+  const invDt = 1 / dt;
+  const vel: Vec3 = [
+    (at[0] - prev.at[0]) * invDt,
+    (at[1] - prev.at[1]) * invDt,
+    (at[2] - prev.at[2]) * invDt,
+  ];
+  const speed = Math.hypot(vel[0], vel[1], vel[2]);
+  const vn = dot3(vel, rotateByQuat(q, [0, 0, 1]));
+  const vx = dot3(vel, rotateByQuat(q, [1, 0, 0]));
+  const vy = dot3(vel, rotateByQuat(q, [0, 1, 0]));
+  const targetBend = Math.tanh(-vn / AERO_FULL_SPEED) * AERO_BEND;
+  const targetFlutter = Math.tanh(speed / AERO_FULL_SPEED) * AERO_FLUTTER;
+  const targetAxis =
+    Math.hypot(vx, vy) > 0.3 * Math.abs(vn) && speed > 1
+      ? Math.atan2(vy, vx)
+      : prev.axis;
+  const [bend, bends] = critDamp(prev.bend, prev.bends, targetBend, dt);
+  const [flutter, flutters] = critDamp(
+    prev.flutter,
+    prev.flutters,
+    targetFlutter,
+    dt,
+  );
+  const axis =
+    prev.axis +
+    Math.atan(Math.tan(targetAxis - prev.axis)) *
+      (1 - Math.exp(-dt * AERO_SWING));
+  const phase = prev.phase + dt * (6 + 12 * Math.min(1, speed / AERO_FULL_SPEED));
+  return { at, bend, bends, axis, flutter, flutters, phase };
 }
 
 // ─── Torus Rail & Aerodynamic Wind Simulation ────────────────────────────────
@@ -1059,7 +1155,7 @@ void main() {
 }
 `;
 
-// Pass 2: Full-screen Quad Vertex Shader
+// Fullscreen Quad Vertex Shader
 const FULLSCREEN_VERT = `
 attribute vec2 aPos;
 varying vec2 vUv;
@@ -1117,12 +1213,15 @@ void main() {
 }
 `;
 
-// Pass 3: Optical Lens + Dual-Zone Prismatic Spectral Ray Smear + Wake Refraction
-const OPTICAL_FRAG_SHADER = `
+// Optical Lens + Dual-Zone Prismatic Spectral Ray Smear (Half-Res 32-tap + Full-Res Composite)
+function buildOpticalFragShader(halfPass: boolean): string {
+  return `
 precision highp float;
 
 uniform sampler2D uSheets;
 uniform sampler2D uWake;
+uniform sampler2D uHalfRays;
+uniform float uHalfOn;
 uniform float uStirred;
 uniform vec2 uNose;
 uniform vec2 uSize;
@@ -1139,10 +1238,10 @@ vec4 tap(vec2 p) {
   return texture2D(uSheets, uv);
 }
 
-// Smooth prismatic spectrum: red at 0 -> green -> blue at 1
+// Smooth prismatic spectrum: warm red/amber at 0 -> green -> cool cyan/blue at 1
 vec3 spectrum(float t) {
   vec3 c = clamp(abs(mod(t * 4.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
-  return mix(vec3(1.0), c, 0.85);
+  return mix(vec3(1.0), c, 0.88);
 }
 
 float ease(float x) {
@@ -1160,12 +1259,14 @@ vec4 rays(vec2 p, vec2 dir, float reach, out vec3 cover) {
   }
   vec3 weights = vec3(0.0);
   float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  const int MOST = 16;
-  float taps = clamp(ceil(reach / (2.5 * uPixel)), 4.0, float(MOST));
+  ${halfPass ? "const int MOST = 32; float apart = 1.4;" : "const int MOST = 16; float apart = 2.6;"}
+  float taps = clamp(ceil(reach / (apart * uPixel)), 4.0, float(MOST));
+  vec2 perp = vec2(-dir.y, dir.x);
   for (int i = 0; i < MOST; i++) {
     if (float(i) >= taps) break;
     float t = (float(i) + grain) / taps;
-    vec4 c = tap(p + dir * reach * (t - 0.5));
+    float crossJitter = (fract(grain * 17.3 + float(i) * 0.6180339) - 0.5) * reach * 0.085;
+    vec4 c = tap(p + dir * reach * (t - 0.5) + perp * crossJitter);
     vec3 k = spectrum(t);
     colour += c.rgb * k;
     cover += c.a * k;
@@ -1198,12 +1299,12 @@ void main() {
   vec2 seenAt = c * (1.0 - pull) - flow * 0.011 * uPixel;
   float d = length(seenAt);
 
-  // Dual-zone spectral smear: intense around the torus emergence lip, subtle at screen edges, crisp between
+  // Dual-zone spectral smear: intense around torus emergence lip, soft at viewport edges, crisp between
   float x = (d - uRing.x) / max(uRing.y, 1.0);
-  float near = exp(-pow((x + 1.0) / 0.6, 2.0));
+  float near = exp(-pow((x + 0.9) / 0.72, 2.0));
   vec2 e = abs(2.0 * vUv - 1.0);
   float far = ease((max(e.x, e.y) - 0.8) / 0.2);
-  float reach = uRing.y * near * (0.24 + 0.22) + shorter * far * (0.028 + 0.03);
+  float reach = uRing.y * near * 0.76 + shorter * far * 0.08;
 
   vec2 stretch = dir * reach;
   if (speed > 1.0) {
@@ -1215,11 +1316,30 @@ void main() {
   vec2 way = drawnOut > 0.0 ? stretch / drawnOut : dir;
 
   // Bright white emergence light in the center hole (affects card coverage only, keeps ground clean)
-  float light = exp(-pow(d / max(0.8 * (uRing.x - uRing.y), 1.0), 2.0));
+  float light = exp(-pow(d / max(0.82 * (uRing.x - uRing.y), 1.0), 2.0));
 
+  ${
+    halfPass
+      ? `
+  if (drawnOut < 2.0 * uPixel) {
+    gl_FragColor = vec4(uPaper, 1.0);
+    return;
+  }
   vec3 cover;
   vec4 seen = rays(uCentre + seenAt, way, drawnOut, cover);
-  vec3 colour = uPaper * (1.0 - cover) + mix(seen.rgb, cover, light);
+  gl_FragColor = vec4(uPaper * (1.0 - cover) + mix(seen.rgb, cover, light), 1.0);
+  `
+      : `
+  float drawnFar = uHalfOn * smoothstep(4.0 * uPixel, 8.0 * uPixel, drawnOut);
+  vec3 colour = vec3(0.0);
+  if (drawnFar < 1.0) {
+    vec3 cover;
+    vec4 seen = rays(uCentre + seenAt, way, drawnOut, cover);
+    colour = uPaper * (1.0 - cover) + mix(seen.rgb, cover, light);
+  }
+  if (drawnFar > 0.0) {
+    colour = mix(colour, texture2D(uHalfRays, vUv).rgb, drawnFar);
+  }
 
   colour *= 1.0 + 0.035 * clamp(curl / 500.0, -1.0, 1.0);
   if (speed > 1.0 && uStirred > 0.5) {
@@ -1236,8 +1356,11 @@ void main() {
   // Subtle dithering to prevent banding
   float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 17.0, vec2(0.06711056, 0.00583715))));
   gl_FragColor = vec4(colour + (noise - 0.5) / 255.0, 1.0);
+  `
+  }
 }
 `;
+}
 
 function compileShader(
   gl: WebGLRenderingContext,
@@ -1283,7 +1406,7 @@ function buildSubdividedPlane(segs: number) {
   const indices: number[] = [];
   for (let iy = 0; iy <= segs; iy++) {
     const v = iy / segs;
-    const y = 0.5 - v; // top = +0.5, bottom = -0.5
+    const y = 0.5 - v;
     for (let ix = 0; ix <= segs; ix++) {
       const u = ix / segs;
       const x = u - 0.5;
@@ -1329,7 +1452,6 @@ export default function CanvasHero() {
     const getTargetCount = () => (vw < 700 ? 12 : 20);
     let frame: FrameSize = { width: vw, height: vh };
     let simTime = 0;
-    let realTime = 0;
     let nextId = 0;
     let nextSpawnAt = INITIAL_DELAY;
     let sheets: Sheet[] = [];
@@ -1340,9 +1462,6 @@ export default function CanvasHero() {
       return sum / 64;
     };
     let spawnInterval = avgLife() / getTargetCount();
-
-    const introSpeedMul = (t: number) =>
-      1 + (INTRO_SPEED_TIMES - 1) * (1 - smoothstep(0, INTRO_SPEED_OVER, t));
 
     const spawnSheet = (id: number, born: number): Sheet => {
       const picture = id % KINDS.length;
@@ -1373,10 +1492,12 @@ export default function CanvasHero() {
           y: { x: 0, v: 0 },
           z: { x: 0, v: 0 },
         },
+        aero: null,
+        smooth: null,
       };
     };
 
-    const poseOf = (s: Sheet): Pose => {
+    const poseOf = (s: Sheet, dtForAero = 0): Pose => {
       const age = simTime - s.born;
       const r = evalRail(s.rail, age);
       const base = {
@@ -1412,17 +1533,75 @@ export default function CanvasHero() {
       const fl = sampleFlight(s.flight, u);
       const sc = frameScale(frame);
       const thrown = s.thrown;
+      const x = r.x + fl.slipX * sc * r.m + s.offset.x.x;
+      const y = r.y - fl.slipY * sc * r.m + s.offset.y.x;
+      const q = mulQuat(
+        quatFromRotVec([s.turn.x.x, s.turn.y.x, s.turn.z.x]),
+        fl.q,
+      );
+
+      // Combine wind-table bend/flutter with velocity-driven aerodynamic wave
+      let bend = 1.65 * fl.press * (1 - thrown) + 1.55 * thrown;
+      let flutter = 0.058 * fl.rush + 0.055 * thrown;
+      let axis = s.curl;
+      let phase = s.phase + simTime * 9;
+
+      if (dtForAero > 0) {
+        const worldAt: Vec3 = [x / r.m, -y / r.m, worldZ];
+        s.aero = stepAero(s.aero, worldAt, q, dtForAero);
+      }
+      if (s.aero) {
+        const aWeight = 1 - smoothstep(0, 0.45, Math.abs(bend));
+        bend += s.aero.bend * aWeight * 0.65;
+        const fx = flutter * Math.cos(phase) + s.aero.flutter * Math.cos(s.aero.phase);
+        const fy = flutter * Math.sin(phase) + s.aero.flutter * Math.sin(s.aero.phase);
+        flutter = Math.hypot(fx, fy);
+        if (flutter > 1e-5) phase = Math.atan2(fy, fx);
+        axis = lerp(axis, s.aero.axis, 0.25);
+      }
+
+      const [clampedBend, clampedFlutter] = clampCurvature(
+        bend,
+        flutter,
+        CARD_ASPECT,
+        1,
+      );
+
+      if (dtForAero > 0) {
+        if (!s.smooth) {
+          s.smooth = {
+            bend: clampedBend,
+            flutter: clampedFlutter,
+            axis,
+            phase,
+          };
+        } else {
+          const alpha = 1 - Math.exp(-Math.min(dtForAero, 0.1) / PAPER_FOLLOW_TAU);
+          s.smooth = {
+            bend: s.smooth.bend + (clampedBend - s.smooth.bend) * alpha,
+            flutter: s.smooth.flutter + (clampedFlutter - s.smooth.flutter) * alpha,
+            axis: s.smooth.axis + wrapHalfPi(axis - s.smooth.axis) * alpha,
+            phase: s.smooth.phase + wrapPi(phase - s.smooth.phase) * alpha,
+          };
+        }
+      }
+
+      const finalPaper = s.smooth ?? {
+        bend: clampedBend,
+        flutter: clampedFlutter,
+        axis,
+        phase,
+      };
+
       return {
         ...base,
-        axis: s.curl,
-        x: r.x + fl.slipX * sc * r.m + s.offset.x.x,
-        y: r.y - fl.slipY * sc * r.m + s.offset.y.x,
-        q: mulQuat(
-          quatFromRotVec([s.turn.x.x, s.turn.y.x, s.turn.z.x]),
-          fl.q,
-        ),
-        bend: 1.5 * fl.press * (1 - thrown) + 1.5 * thrown,
-        flutter: 0.045 * fl.rush + 0.05 * thrown,
+        axis: finalPaper.axis,
+        phase: finalPaper.phase,
+        x,
+        y,
+        q,
+        bend: finalPaper.bend,
+        flutter: finalPaper.flutter,
         depth: worldZ,
       };
     };
@@ -1437,14 +1616,15 @@ export default function CanvasHero() {
       const feltBlend = 1 - Math.exp(-dt * 8);
 
       for (const s of sheets) {
-        const p = poseOf(s);
+        const p = poseOf(s, 0);
         const screenPos = { x: frame.width / 2 + p.x, y: frame.height / 2 + p.y };
         const f = pointerForce(screenPos, radius, ptr);
         const distFromCenter = Math.hypot(
           p.x - s.offset.x.x,
           p.y - s.offset.y.x,
         );
-        const reachWeight = 0.08 + 0.92 * smoothstep(0.35 * outer, 1.45 * outer, distFromCenter);
+        const reachWeight =
+          0.08 + 0.92 * smoothstep(0.35 * outer, 1.45 * outer, distFromCenter);
 
         s.felt[0] += (f.fx * reachWeight - s.felt[0]) * feltBlend;
         s.felt[1] += (f.fy * reachWeight - s.felt[1]) * feltBlend;
@@ -1504,15 +1684,11 @@ export default function CanvasHero() {
 
     const stepSimulation = (dt: number, ptr: PointerState) => {
       const clampedDt = clamp(dt, 0, MAX_DT);
-      simTime += clampedDt * introSpeedMul(realTime + clampedDt * 0.5);
-      realTime += clampedDt;
+      simTime += clampedDt;
 
       while (simTime >= nextSpawnAt) {
         sheets.push(spawnSheet(nextId++, nextSpawnAt));
-        nextSpawnAt +=
-          nextSpawnAt < INTRO_DENSE_UNTIL
-            ? spawnInterval / INTRO_DENSE_TIMES
-            : spawnInterval;
+        nextSpawnAt += spawnInterval;
       }
       sheets = sheets.filter((s) => simTime - s.born < s.rail.life);
 
@@ -1521,16 +1697,16 @@ export default function CanvasHero() {
       }
     };
 
-    // Pre-warm slightly so cards are already emerging on first frame (full warm for reduced motion)
-    const warmSeconds = reduced ? 14 : 2.2;
-    for (let t = 0; t < warmSeconds; t += MAX_DT) {
+    // Pre-warm 14s so the hero opens in full steady-state bloom immediately on load
+    for (let t = 0; t < 14; t += MAX_DT) {
       stepSimulation(MAX_DT, { x: 0, y: 0, vx: 0, vy: 0, active: false });
+      for (const s of sheets) poseOf(s, MAX_DT);
     }
 
     // ─── Pointer Tracking ────────────────────────────────────────────────────
     const pointer: PointerState = { x: 0, y: 0, vx: 0, vy: 0, active: false };
     let prevPtr: { x: number; y: number } | null = null;
-    let rawPtr = { x: 0, y: 0, active: false };
+    const rawPtr = { x: 0, y: 0, active: false };
 
     const onPointerMove = (e: PointerEvent) => {
       const rect = canvas.getBoundingClientRect();
@@ -1546,7 +1722,7 @@ export default function CanvasHero() {
       const px = e.clientX - rect.left;
       const py = e.clientY - rect.top;
       for (const s of sheets) {
-        const p = poseOf(s);
+        const p = poseOf(s, 0);
         const sx = frame.width / 2 + p.x;
         const sy = frame.height / 2 + p.y;
         const dx = sx - px;
@@ -1582,12 +1758,20 @@ export default function CanvasHero() {
         gl instanceof WebGL2RenderingContext;
 
       const cardProg = createProgram(gl, CARD_VERT_SHADER, CARD_FRAG_SHADER);
-      const optProg = createProgram(gl, FULLSCREEN_VERT, OPTICAL_FRAG_SHADER);
+      const halfOptProg = createProgram(
+        gl,
+        FULLSCREEN_VERT,
+        buildOpticalFragShader(true),
+      );
+      const fullOptProg = createProgram(
+        gl,
+        FULLSCREEN_VERT,
+        buildOpticalFragShader(false),
+      );
       const wakeProg = createProgram(gl, FULLSCREEN_VERT, WAKE_FRAG_SHADER);
 
-      if (cardProg && optProg) {
-        // Subdivided 24x24 card mesh
-        const plane = buildSubdividedPlane(24);
+      if (cardProg && halfOptProg && fullOptProg) {
+        const plane = buildSubdividedPlane(28);
         const posBuf = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
         gl.bufferData(gl.ARRAY_BUFFER, plane.verts, gl.STATIC_DRAW);
@@ -1600,7 +1784,6 @@ export default function CanvasHero() {
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, plane.indices, gl.STATIC_DRAW);
 
-        // Fullscreen quad
         const quadBuf = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
         gl.bufferData(
@@ -1609,7 +1792,6 @@ export default function CanvasHero() {
           gl.STATIC_DRAW,
         );
 
-        // Poster Atlas texture
         const atlasTex = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, atlasTex);
         gl.texImage2D(
@@ -1630,7 +1812,6 @@ export default function CanvasHero() {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         gl.generateMipmap(gl.TEXTURE_2D);
 
-        // 1x1 dummy transparent texture for wake fallback
         const dummyTex = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, dummyTex);
         gl.texImage2D(
@@ -1645,20 +1826,20 @@ export default function CanvasHero() {
           new Uint8Array([0, 0, 0, 0]),
         );
 
-        // Offscreen FBO for Pass 1 (sheets)
+        // Pass 1 FBO (sheets) + Pass 2a FBO (halfRays)
         let sheetsFbo: WebGLFramebuffer | null = null;
         let sheetsTex: WebGLTexture | null = null;
         let sheetsW = 0;
         let sheetsH = 0;
 
-        const ensureSheetsFbo = (w: number, h: number) => {
-          if (sheetsFbo && sheetsW === w && sheetsH === h) return;
-          if (sheetsTex) gl.deleteTexture(sheetsTex);
-          if (sheetsFbo) gl.deleteFramebuffer(sheetsFbo);
-          sheetsW = w;
-          sheetsH = h;
-          sheetsTex = gl.createTexture();
-          gl.bindTexture(gl.TEXTURE_2D, sheetsTex);
+        let halfFbo: WebGLFramebuffer | null = null;
+        let halfTex: WebGLTexture | null = null;
+        let halfW = 0;
+        let halfH = 0;
+
+        const createColorFbo = (w: number, h: number) => {
+          const tex = gl.createTexture()!;
+          gl.bindTexture(gl.TEXTURE_2D, tex);
           gl.texImage2D(
             gl.TEXTURE_2D,
             0,
@@ -1675,16 +1856,40 @@ export default function CanvasHero() {
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 
-          sheetsFbo = gl.createFramebuffer();
-          gl.bindFramebuffer(gl.FRAMEBUFFER, sheetsFbo);
+          const fbo = gl.createFramebuffer()!;
+          gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
           gl.framebufferTexture2D(
             gl.FRAMEBUFFER,
             gl.COLOR_ATTACHMENT0,
             gl.TEXTURE_2D,
-            sheetsTex,
+            tex,
             0,
           );
           gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          return { fbo, tex };
+        };
+
+        const ensureMainFbos = (w: number, h: number) => {
+          if (!sheetsFbo || sheetsW !== w || sheetsH !== h) {
+            if (sheetsTex) gl.deleteTexture(sheetsTex);
+            if (sheetsFbo) gl.deleteFramebuffer(sheetsFbo);
+            sheetsW = w;
+            sheetsH = h;
+            const res = createColorFbo(w, h);
+            sheetsFbo = res.fbo;
+            sheetsTex = res.tex;
+          }
+          const hw = Math.max(1, Math.ceil(w / 2));
+          const hh = Math.max(1, Math.ceil(h / 2));
+          if (!halfFbo || halfW !== hw || halfH !== hh) {
+            if (halfTex) gl.deleteTexture(halfTex);
+            if (halfFbo) gl.deleteFramebuffer(halfFbo);
+            halfW = hw;
+            halfH = hh;
+            const res = createColorFbo(hw, hh);
+            halfFbo = res.fbo;
+            halfTex = res.tex;
+          }
         };
 
         // Optional Half-Float Fluid Wake Ping-Pong FBOs
@@ -1789,18 +1994,23 @@ export default function CanvasHero() {
           uShade: gl.getUniformLocation(cardProg, "uShade"),
         };
 
-        const oLoc = {
-          aPos: gl.getAttribLocation(optProg, "aPos"),
-          uSheets: gl.getUniformLocation(optProg, "uSheets"),
-          uWake: gl.getUniformLocation(optProg, "uWake"),
-          uStirred: gl.getUniformLocation(optProg, "uStirred"),
-          uNose: gl.getUniformLocation(optProg, "uNose"),
-          uSize: gl.getUniformLocation(optProg, "uSize"),
-          uCentre: gl.getUniformLocation(optProg, "uCentre"),
-          uRing: gl.getUniformLocation(optProg, "uRing"),
-          uPixel: gl.getUniformLocation(optProg, "uPixel"),
-          uPaper: gl.getUniformLocation(optProg, "uPaper"),
-        };
+        const getOptLocs = (prog: WebGLProgram) => ({
+          aPos: gl.getAttribLocation(prog, "aPos"),
+          uSheets: gl.getUniformLocation(prog, "uSheets"),
+          uWake: gl.getUniformLocation(prog, "uWake"),
+          uHalfRays: gl.getUniformLocation(prog, "uHalfRays"),
+          uHalfOn: gl.getUniformLocation(prog, "uHalfOn"),
+          uStirred: gl.getUniformLocation(prog, "uStirred"),
+          uNose: gl.getUniformLocation(prog, "uNose"),
+          uSize: gl.getUniformLocation(prog, "uSize"),
+          uCentre: gl.getUniformLocation(prog, "uCentre"),
+          uRing: gl.getUniformLocation(prog, "uRing"),
+          uPixel: gl.getUniformLocation(prog, "uPixel"),
+          uPaper: gl.getUniformLocation(prog, "uPaper"),
+        });
+
+        const hLoc = getOptLocs(halfOptProg);
+        const oLoc = getOptLocs(fullOptProg);
 
         const wLoc = wakeProg
           ? {
@@ -1821,13 +2031,48 @@ export default function CanvasHero() {
         const atlasScaleV = POSTER_H / ATLAS_H;
         const dims: Vec2 = [CARD_ASPECT, 1];
 
+        const bindOptUniforms = (
+          loc: ReturnType<typeof getOptLocs>,
+          cw: number,
+          ch: number,
+          ring: { R: number; a: number },
+          useHalf: boolean,
+        ) => {
+          gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+          gl.enableVertexAttribArray(loc.aPos);
+          gl.vertexAttribPointer(loc.aPos, 2, gl.FLOAT, false, 0, 0);
+
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, sheetsTex);
+          gl.uniform1i(loc.uSheets, 0);
+
+          gl.activeTexture(gl.TEXTURE1);
+          gl.bindTexture(
+            gl.TEXTURE_2D,
+            wakeLive && wakeTexs ? wakeTexs[0] : dummyTex,
+          );
+          gl.uniform1i(loc.uWake, 1);
+
+          gl.activeTexture(gl.TEXTURE2);
+          gl.bindTexture(gl.TEXTURE_2D, useHalf && halfTex ? halfTex : dummyTex);
+          gl.uniform1i(loc.uHalfRays, 2);
+
+          gl.uniform1f(loc.uHalfOn, useHalf ? 1 : 0);
+          gl.uniform1f(loc.uStirred, wakeLive ? 1 : 0);
+          gl.uniform2f(loc.uNose, wakeNose[0], wakeNose[1]);
+          gl.uniform2f(loc.uSize, cw, ch);
+          gl.uniform2f(loc.uCentre, cw * 0.5, ch * 0.5);
+          gl.uniform2f(loc.uRing, ring.R * dpr, ring.a * dpr);
+          gl.uniform1f(loc.uPixel, dpr);
+          gl.uniform3f(loc.uPaper, PAPER_RGB[0], PAPER_RGB[1], PAPER_RGB[2]);
+        };
+
         renderFrame = (dt: number) => {
           const cw = canvas.width;
           const ch = canvas.height;
-          ensureSheetsFbo(cw, ch);
+          ensureMainFbos(cw, ch);
           ensureWakeFbos(vw, vh);
 
-          // Step pointer velocity
           pointer.active = rawPtr.active;
           const vxRaw = prevPtr && dt > 0 ? (rawPtr.x - prevPtr.x) / dt : 0;
           const vyRaw = prevPtr && dt > 0 ? (rawPtr.y - prevPtr.y) / dt : 0;
@@ -1837,7 +2082,6 @@ export default function CanvasHero() {
           pointer.y = rawPtr.y;
           prevPtr = pointer.active ? { x: rawPtr.x, y: rawPtr.y } : null;
 
-          // Step fluid wake simulation
           if (wakeEnabled && wakeProg && wLoc && wakeFbos && wakeTexs) {
             wakeIdleTime += dt;
             let from: Vec2 = [0, 0];
@@ -1884,7 +2128,6 @@ export default function CanvasHero() {
               gl.uniform1f(wLoc.uTake, 1 - Math.exp(-dt * 22));
               gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-              // Swap ping-pong buffers
               wakeFbos = [wakeFbos[1], wakeFbos[0]];
               wakeTexs = [wakeTexs[1], wakeTexs[0]];
             }
@@ -1894,8 +2137,7 @@ export default function CanvasHero() {
             stepSimulation(dt, pointer);
           }
 
-          // Compute poses and sort back-to-front by world Z
-          const poses = sheets.map(poseOf);
+          const poses = sheets.map((s) => poseOf(s, reduced ? 0 : dt));
           poses.sort((a, b) => a.depth - b.depth);
 
           // ── Pass 1: Render 3D Cards into Transparent RGBA FBO ──────────────
@@ -1904,7 +2146,7 @@ export default function CanvasHero() {
           gl.clearColor(0, 0, 0, 0);
           gl.clear(gl.COLOR_BUFFER_BIT);
           gl.enable(gl.BLEND);
-          gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // premultiplied alpha
+          gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
           const ring = ringMetrics(frame);
           const cardSize = 325 * frameScale(frame);
@@ -1969,34 +2211,20 @@ export default function CanvasHero() {
             );
           }
 
-          // ── Pass 2: Optical Lens + Prismatic Spectral Ray Smear ────────────
+          // ── Pass 2a: Half-Resolution 32-Tap Prismatic Ray Pass ─────────────
+          gl.bindFramebuffer(gl.FRAMEBUFFER, halfFbo);
+          gl.viewport(0, 0, halfW, halfH);
+          gl.disable(gl.BLEND);
+          gl.useProgram(halfOptProg);
+          bindOptUniforms(hLoc, cw, ch, ring, false);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+          // ── Pass 2b: Full-Resolution Optical Composite ─────────────────────
           gl.bindFramebuffer(gl.FRAMEBUFFER, null);
           gl.viewport(0, 0, cw, ch);
           gl.disable(gl.BLEND);
-          gl.useProgram(optProg);
-          gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
-          gl.enableVertexAttribArray(oLoc.aPos);
-          gl.vertexAttribPointer(oLoc.aPos, 2, gl.FLOAT, false, 0, 0);
-
-          gl.activeTexture(gl.TEXTURE0);
-          gl.bindTexture(gl.TEXTURE_2D, sheetsTex);
-          gl.uniform1i(oLoc.uSheets, 0);
-
-          gl.activeTexture(gl.TEXTURE1);
-          gl.bindTexture(
-            gl.TEXTURE_2D,
-            wakeLive && wakeTexs ? wakeTexs[0] : dummyTex,
-          );
-          gl.uniform1i(oLoc.uWake, 1);
-
-          gl.uniform1f(oLoc.uStirred, wakeLive ? 1 : 0);
-          gl.uniform2f(oLoc.uNose, wakeNose[0], wakeNose[1]);
-          gl.uniform2f(oLoc.uSize, cw, ch);
-          gl.uniform2f(oLoc.uCentre, cw * 0.5, ch * 0.5);
-          gl.uniform2f(oLoc.uRing, ring.R * dpr, ring.a * dpr);
-          gl.uniform1f(oLoc.uPixel, dpr);
-          gl.uniform3f(oLoc.uPaper, PAPER_RGB[0], PAPER_RGB[1], PAPER_RGB[2]);
-
+          gl.useProgram(fullOptProg);
+          bindOptUniforms(oLoc, cw, ch, ring, true);
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         };
 
@@ -2005,6 +2233,8 @@ export default function CanvasHero() {
           gl.deleteTexture(dummyTex);
           if (sheetsTex) gl.deleteTexture(sheetsTex);
           if (sheetsFbo) gl.deleteFramebuffer(sheetsFbo);
+          if (halfTex) gl.deleteTexture(halfTex);
+          if (halfFbo) gl.deleteFramebuffer(halfFbo);
           if (wakeTexs) {
             gl.deleteTexture(wakeTexs[0]);
             gl.deleteTexture(wakeTexs[1]);
@@ -2018,7 +2248,8 @@ export default function CanvasHero() {
           gl.deleteBuffer(idxBuf);
           gl.deleteBuffer(quadBuf);
           gl.deleteProgram(cardProg);
-          gl.deleteProgram(optProg);
+          gl.deleteProgram(halfOptProg);
+          gl.deleteProgram(fullOptProg);
           if (wakeProg) gl.deleteProgram(wakeProg);
         };
       }
@@ -2037,7 +2268,7 @@ export default function CanvasHero() {
         ctx.fillStyle = "#f5f5f7";
         ctx.fillRect(0, 0, vw, vh);
 
-        const poses = sheets.map(poseOf);
+        const poses = sheets.map((s) => poseOf(s, 0));
         poses.sort((a, b) => a.depth - b.depth);
         const cardSize = 325 * frameScale(frame);
 
