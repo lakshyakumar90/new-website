@@ -127,7 +127,7 @@ const POWER_SHIFT = 0.35;
 const RING_SCALE = 0.55;
 const NEAR_RANGE: Vec2 = [0.7, 1.2];
 const EXIT_ANGLE = (50 * Math.PI) / 180;
-const CARD_ASPECT = 320 / 400; // 4:5 portrait posters
+const CARD_ASPECT = 0.68; // tall portrait editorial posters (stays portrait under 3D slope foreshortening)
 
 const POSTER_W = 512;
 const POSTER_H = 640;
@@ -2179,8 +2179,8 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       const tidalEnv =
         smootherstep(0.32, 0.44, pScroll) * (1 - smootherstep(0.7, 0.82, pScroll));
       const gridScale = isMobile
-        ? lerp(0.44, 0.58, gridGlide)
-        : lerp(0.52, 0.78, gridGlide);
+        ? lerp(0.46, 0.60, gridGlide)
+        : lerp(0.54, 0.82, gridGlide);
       const gridStepX = cardSize * gridScale * CARD_ASPECT * 1.07;
       const gridStepY = cardSize * gridScale * 1.06;
       const gridCenterX = isMobile
@@ -2241,16 +2241,17 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         ];
         const qGather = slerpQuat(c.baseQuat, qCyl, uGather);
 
-        // Traveling tidal-wave ocean swell across grid rows during scattering (dampens cleanly to 0 by p = 0.82)
-        const tidalPhase = c.gridCol * 0.82 + c.gridRow * 0.72 - pScroll * 18.0;
-        const tidalWave = Math.sin(tidalPhase) * tidalEnv;
-        const tidalSlope = Math.cos(tidalPhase) * tidalEnv;
+        // Gentle wave ONLY while a card is still settling (uPeel < 1); once settled, row stays cleanly aligned!
+        const unsettleMask = (1 - smootherstep(0.68, 1.0, uPeel)) * tidalEnv;
+        const tidalPhase = c.gridCol * 0.75 + c.gridRow * 0.65 - pScroll * 14.0;
+        const tidalWave = Math.sin(tidalPhase) * unsettleMask;
+        const tidalSlope = Math.cos(tidalPhase) * unsettleMask;
 
-        // Target left-side diagonal grid cell with tidal-wave height swell
+        // Target left-side diagonal grid cell (zero row heave once settled)
         const localGrid: Vec3 = [
           c.gridCol * gridStepX,
           -c.gridRow * gridStepY,
-          tidalWave * 38,
+          tidalWave * 16,
         ];
         const rotGrid = rotateByQuat(qGrid, localGrid);
         const gridPos: Vec3 = [
@@ -2258,11 +2259,10 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           gridCenterY + rotGrid[1],
           gridCenterZ + rotGrid[2],
         ];
-        // Subtle tidal-wave pitch/roll ripple on each card in the settling grid rows
         const qGridWave =
-          tidalEnv > 1e-4
+          unsettleMask > 1e-4
             ? mulQuat(
-                quatFromRotVec([tidalSlope * 0.26, -tidalWave * 0.14, 0]),
+                quatFromRotVec([tidalSlope * 0.12, -tidalWave * 0.08, 0]),
                 qGrid,
               )
             : qGrid;
@@ -2330,22 +2330,22 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           qBase,
         );
 
-        // Traveling tidal-wave scoop bend across scattering & settling rows, flattening cleanly by p = 0.82
+        // Controlled waviness in flight; once settled in a row, zero row-wobble while keeping subtle organic curve per card
         const cylBend = 0.14 * Math.sin(theta + cf.rot * 0.5);
-        const swoopBow = gatherArc * 0.26 * (Math.sin(theta) >= 0 ? 1 : -1);
-        const peelBow = peelArc * 0.78 + peelWave * 0.22;
-        const gridTidalBend = (0.52 * tidalWave + 0.34 * tidalEnv) * uPeel;
+        const swoopBow = gatherArc * 0.24 * (Math.sin(theta) >= 0 ? 1 : -1);
+        const peelBow = peelArc * 0.52 + peelWave * 0.14;
+        const gridSettleBend = 0.22 * tidalWave;
         const prePeelBend = lerp(c.baseBend, cylBend, uGather) + swoopBow;
         const bend =
-          lerp(prePeelBend, 0.02, uPeel) +
+          lerp(prePeelBend, 0.11, uPeel) +
           peelBow +
-          gridTidalBend +
+          gridSettleBend +
           c.thrown * lerp(1.15, 0.22, uGather);
         const prePeelFlutter = lerp(c.baseFlutter, 0.01, uGather) + gatherArc * 0.022;
         const flutter =
-          lerp(prePeelFlutter, 0.004, uPeel) +
-          peelArc * 0.048 +
-          0.026 * tidalEnv * uPeel +
+          lerp(prePeelFlutter, 0.008, uPeel) +
+          peelArc * 0.032 +
+          0.012 * unsettleMask +
           c.thrown * lerp(0.055, 0.015, uGather);
         const [clampedBend, clampedFlutter] = clampCurvature(
           bend,

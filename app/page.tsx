@@ -87,28 +87,32 @@ export default function Home() {
       <div className="sticky top-0 h-dvh w-full overflow-hidden">
         <CanvasHero onScrollProgress={handleScrollProgress} />
 
-        {/* Seamless right-half curtain sliding from the right in the exact #f5f5f7 canvas color */}
+        {/* Seamless right-half curtain sliding from the right with a soft feathered left edge */}
         <aside
           aria-hidden={curtainP < 0.02}
-          className="pointer-events-none absolute inset-y-0 right-0 z-20 flex w-full flex-col justify-center bg-[#f5f5f7] px-8 py-20 sm:px-14 md:w-[49%] lg:px-20"
+          className="pointer-events-none absolute inset-y-0 right-0 z-20 flex w-full flex-col justify-center bg-[#f5f5f7] px-8 pt-28 pb-16 sm:px-14 md:w-[49%] lg:px-20"
           style={{
             transform: `translate3d(${((1 - curtainP) * 100).toFixed(3)}%, 0, 0)`,
             pointerEvents: ctaReady ? "auto" : "none",
           }}
         >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 -left-14 hidden w-14 bg-gradient-to-r from-transparent to-[#f5f5f7] md:block"
+          />
           <div className="mx-auto w-full max-w-lg">
-            <h1 className="text-[clamp(2.75rem,5.4vw,4.75rem)] font-medium leading-[1.04] tracking-[-0.035em] text-[#111113]">
-              <span className="block overflow-hidden pb-[0.06em]">
+            <h1 className="text-[clamp(2.75rem,5.2vw,4.6rem)] font-medium leading-[1.05] tracking-[-0.035em] text-[#111113]">
+              <span className="block overflow-hidden pb-[0.14em] -mb-[0.08em]">
                 <span className="block" style={line1Style}>
                   Start with
                 </span>
               </span>
-              <span className="block overflow-hidden pb-[0.06em]">
+              <span className="block overflow-hidden pb-[0.14em] -mb-[0.08em]">
                 <span className="block" style={line2Style}>
                   the good
                 </span>
               </span>
-              <span className="block overflow-hidden pb-[0.08em]">
+              <span className="block overflow-hidden pb-[0.16em] -mb-[0.08em]">
                 <span className="block" style={line3Style}>
                   part
                 </span>
