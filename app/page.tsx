@@ -63,15 +63,13 @@ export default function Home() {
       <div className="sticky top-0 h-dvh w-full overflow-hidden">
         <CanvasHero onScrollProgress={handleScrollProgress} />
 
-        {/* Right-side white editorial panel sliding cleanly over the right half */}
+        {/* Seamless right-side editorial panel matching the exact canvas #f5f5f7 background */}
         <aside
           aria-hidden={panelP < 0.02}
-          className="pointer-events-none absolute inset-y-0 right-0 z-20 flex w-full flex-col justify-center bg-white px-8 py-20 sm:px-14 md:w-[48%] lg:px-20"
+          className="pointer-events-none absolute inset-y-0 right-0 z-20 flex w-full flex-col justify-center bg-[#f5f5f7] px-8 py-20 sm:px-14 md:w-[48%] lg:px-20"
           style={{
             transform: `translate3d(${(1 - panelP) * 100}%, 0, 0)`,
             opacity: smootherstep(0, 0.18, panelP),
-            boxShadow:
-              panelP > 0.02 ? "-24px 0 60px rgba(0, 0, 0, 0.04)" : "none",
             pointerEvents: panelP > 0.85 ? "auto" : "none",
           }}
         >
