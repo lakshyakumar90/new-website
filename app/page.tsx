@@ -3,215 +3,191 @@
 import { useCallback, useRef, useState } from "react";
 import CanvasHero from "@/components/CanvasHero";
 
-const HEADLINE_LINES = [
-  ["Start", "with"],
-  ["the", "good"],
-  ["part"],
-];
-const TOTAL_WORDS = HEADLINE_LINES.reduce((acc, l) => acc + l.length, 0);
-
-type RevealPhase = "idle" | "entering" | "exiting";
+const NAV_LINKS = ["Work", "Studio", "Contact"] as const;
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
-const smooth = (e0: number, e1: number, x: number) => {
-  const t = clamp01((x - e0) / (e1 - e0));
-  return t * t * (3 - 2 * t);
-};
-const smoother = (e0: number, e1: number, x: number) => {
+const smootherstep = (e0: number, e1: number, x: number) => {
   const t = clamp01((x - e0) / (e1 - e0));
   return t * t * t * (t * (t * 6 - 15) + 10);
 };
 
-function ArrowRightIcon({ className }: { className?: string }) {
+// Pure scroll-scrubbed bouncy & vertically-stretched bottom-up reveal (100% reversible on scroll)
+function bouncyRevealStyle(scrollP: number, start: number, span: number) {
+  const t = clamp01((scrollP - start) / span);
+  const ease = 1 - Math.pow(1 - t, 3);
+  const bounce = Math.sin(t * Math.PI) * (1 - t) * 14;
+  const yPct = (1 - ease) * 110 - bounce;
+  const stretch =
+    (1 - smootherstep(0, 0.72, t)) * 0.38 -
+    Math.sin(clamp01((t - 0.55) / 0.45) * Math.PI) * 0.05;
+  const scaleY = 1 + stretch;
+  const opacity = smootherstep(0, 0.45, t);
+  return {
+    opacity,
+    transformOrigin: "50% 100%",
+    transform: `translate3d(0, ${yPct.toFixed(2)}%, 0) scaleY(${scaleY.toFixed(3)})`,
+    willChange: "transform, opacity" as const,
+  };
+}
+
+// Per-character left-to-right staggered scroll-scrubbed wave (matches Premotio's Start with / the good / part)
+function BouncyWaveLine({
+  text,
+  scrollP,
+  start,
+  charStep = 0.0045,
+  charSpan = 0.05,
+}: {
+  text: string;
+  scrollP: number;
+  start: number;
+  charStep?: number;
+  charSpan?: number;
+}) {
   return (
-    <svg
-      viewBox="0 0 16 16"
-      fill="none"
-      aria-hidden="true"
-      className={className}
-    >
-      <path
-        d="M3.25 8H12.75M12.75 8L8.75 4M12.75 8L8.75 12"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
+    <span className="block overflow-hidden pb-[0.14em] -mb-[0.08em]">
+      {Array.from(text).map((ch, idx) => {
+        const display = ch === " " ? " " : ch;
+        return (
+          <span
+            key={idx}
+            className="inline-block"
+            style={bouncyRevealStyle(scrollP, start + idx * charStep, charSpan)}
+          >
+            {display}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+function RollNavLink({ label, href }: { label: string; href: string }) {
+  return (
+    <a href={href} className="app-link--roll" aria-label={label}>
+      {Array.from(label).map((ch, idx) => {
+        const display = ch === " " ? "\u00A0" : ch;
+        const delay = `${idx * 20}ms`;
+        return (
+          <span key={idx} className="app-link__char" aria-hidden="true">
+            <span
+              className="app-link__char-top"
+              style={{ transitionDelay: delay }}
+            >
+              {display}
+            </span>
+            <span
+              className="app-link__char-bot"
+              style={{ transitionDelay: delay }}
+            >
+              {display}
+            </span>
+          </span>
+        );
+      })}
+    </a>
   );
 }
 
 export default function Home() {
-  const [textPhase, setTextPhase] = useState<RevealPhase>("idle");
-  const phaseRef = useRef<RevealPhase>("idle");
-  const panelRef = useRef<HTMLDivElement>(null);
-  const ctaRef = useRef<HTMLDivElement>(null);
+  const [scrollP, setScrollP] = useState(0);
+  const lastReportedRef = useRef(-1);
 
   const handleScrollProgress = useCallback((p: number) => {
-    // Slow, deliberate white #f5f5f7 right-side panel arrival (0.72 -> 0.89)
-    const panel = smoother(0.72, 0.89, p);
-    if (panelRef.current) {
-      panelRef.current.style.transform = `translate3d(${((1 - panel) * 100).toFixed(2)}%, 0, 0)`;
-      panelRef.current.style.opacity = smooth(0.71, 0.78, p).toFixed(3);
-      panelRef.current.style.pointerEvents = panel > 0.7 ? "auto" : "none";
-    }
-
-    // Start text animation ONLY AFTER the white panel is fully in its desired 50% place (p >= 0.895)
-    // and play symmetric reverse exit cleanly when scrolling back up (p < 0.875)
-    if (phaseRef.current !== "entering" && p >= 0.895) {
-      phaseRef.current = "entering";
-      setTextPhase("entering");
-    } else if (phaseRef.current === "entering" && p < 0.875) {
-      phaseRef.current = "exiting";
-      setTextPhase("exiting");
-    }
-
-    // CTA button enters ON SCROLL at the very end, after all text has arrived
-    if (ctaRef.current) {
-      const b = smoother(0.94, 0.995, p);
-      ctaRef.current.style.opacity = b.toFixed(3);
-      ctaRef.current.style.transform = `translate3d(0, ${((1 - b) * 18).toFixed(2)}px, 0)`;
-      ctaRef.current.style.pointerEvents = b > 0.5 ? "auto" : "none";
+    // Only trigger React updates when panel/text region is active or changing meaningfully
+    const quantized = Math.round(p * 1000) / 1000;
+    if (quantized !== lastReportedRef.current) {
+      lastReportedRef.current = quantized;
+      setScrollP(p);
     }
   }, []);
 
-  let wordCounter = 0;
+  // Right-half curtain glides in right as the final 2-3 cards finish settling (0.72 -> 0.82),
+  // seamlessly overlapping with the per-character wave headline reveal (0.76 -> 0.94) just like Premotio!
+  const curtainP = smootherstep(0.72, 0.82, scrollP);
+  const copy1Style = bouncyRevealStyle(scrollP, 0.88, 0.055);
+  const copy2Style = bouncyRevealStyle(scrollP, 0.905, 0.055);
+  const ctaStyle = bouncyRevealStyle(scrollP, 0.93, 0.055);
+  const ctaReady = scrollP > 0.95;
 
   return (
-    <div className="relative h-[920vh] w-full bg-[#f5f5f7] text-[#1d1d1f]">
+    <main className="relative h-[720vh] w-full bg-[#f5f5f7] text-[#1d1d1f]">
       <div className="sticky top-0 h-dvh w-full overflow-hidden">
         <CanvasHero onScrollProgress={handleScrollProgress} />
 
-        {/* Minimal floating glass header (stays cleanly visible at top like premotio.com) */}
-        <header className="pointer-events-none fixed inset-x-4 top-5 z-30 mx-auto max-w-6xl sm:inset-x-8">
-          <div className="pointer-events-auto flex h-14 items-center justify-between rounded-full border border-black/10 bg-white/60 px-5 backdrop-blur-md">
-            <a
-              href="#"
-              className="text-sm font-bold tracking-[0.18em] uppercase"
-            >
-              Newww<span className="text-[#d81f26]">.</span>
-            </a>
-            <nav className="hidden items-center gap-7 text-[13px] font-medium tracking-wide sm:flex">
-              <a
-                href="#"
-                className="opacity-70 transition-opacity hover:opacity-100"
-              >
-                Work
-              </a>
-              <a
-                href="#"
-                className="opacity-70 transition-opacity hover:opacity-100"
-              >
-                Studio
-              </a>
-              <a
-                href="#"
-                className="opacity-70 transition-opacity hover:opacity-100"
-              >
-                Contact
-              </a>
-            </nav>
-            <span className="text-[11px] font-medium tracking-[0.22em] uppercase opacity-50">
-              Canvas — 001
-            </span>
-          </div>
-        </header>
-
-        {/* Slowly expanding right-side #f5f5f7 split panel carrying the editorial text */}
-        <div
-          ref={panelRef}
+        {/* Seamless right-half curtain sliding from the right with a soft feathered left edge */}
+        <aside
+          aria-hidden={curtainP < 0.02}
+          className="pointer-events-none absolute inset-y-0 right-0 z-20 flex w-full flex-col justify-center bg-[#f5f5f7] px-8 pt-28 pb-16 sm:px-14 md:w-[49%] lg:px-20"
           style={{
-            transform: "translate3d(100%, 0, 0)",
-            opacity: 0,
-            pointerEvents: "none",
-            willChange: "transform, opacity",
+            transform: `translate3d(${((1 - curtainP) * 100).toFixed(3)}%, 0, 0)`,
+            pointerEvents: ctaReady ? "auto" : "none",
           }}
-          className="fixed inset-y-0 right-0 z-20 flex w-full items-end bg-[#f5f5f7]/95 px-6 pb-12 backdrop-blur-sm md:w-[50.5%] md:items-center md:bg-[#f5f5f7] md:px-14 md:pb-0 md:backdrop-blur-none lg:px-20 xl:px-24"
         >
-          <div className="w-full max-w-lg">
-            <h1 className="text-[clamp(2.75rem,5.8vw,5.25rem)] leading-[0.98] font-medium tracking-[-0.04em] text-[#1d1d1f]">
-              {HEADLINE_LINES.map((line, lIdx) => (
-                <span
-                  key={lIdx}
-                  className="block overflow-hidden py-[0.06em]"
-                >
-                  {line.map((word) => {
-                    const idx = wordCounter++;
-                    const delay =
-                      textPhase === "entering"
-                        ? `${idx * 80}ms`
-                        : textPhase === "exiting"
-                          ? `${(TOTAL_WORDS - 1 - idx) * 55}ms`
-                          : "0ms";
-                    const phaseClass =
-                      textPhase === "entering"
-                        ? "is-entering"
-                        : textPhase === "exiting"
-                          ? "is-exiting"
-                          : "";
-                    return (
-                      <span
-                        key={word}
-                        style={{ animationDelay: delay }}
-                        className={`heading-word mr-[0.22em] inline-block ${phaseClass}`}
-                      >
-                        {word}
-                      </span>
-                    );
-                  })}
-                </span>
-              ))}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 -left-14 hidden w-14 bg-gradient-to-r from-transparent to-[#f5f5f7] md:block"
+          />
+          <div className="mx-auto w-full max-w-lg">
+            <h1 className="text-[clamp(2.75rem,5.2vw,4.6rem)] font-medium leading-[1.05] tracking-[-0.035em] text-[#111113]">
+              <BouncyWaveLine text="Start with" scrollP={scrollP} start={0.76} />
+              <BouncyWaveLine text="the good" scrollP={scrollP} start={0.81} />
+              <BouncyWaveLine text="part" scrollP={scrollP} start={0.855} />
             </h1>
 
-            <div className="mt-7 grid grid-cols-1 gap-5 text-[14px] leading-relaxed text-[#1d1d1f]/75 sm:grid-cols-2">
-              <p
-                style={{
-                  transitionDelay: textPhase === "entering" ? "400ms" : "40ms",
-                }}
-                className={`editorial-subcopy ${
-                  textPhase === "entering" ? "is-visible" : ""
-                }`}
-              >
-                Handcrafted motion systems and tactile digital posters, built
-                for designers who care about feel.
-              </p>
-              <p
-                style={{
-                  transitionDelay: textPhase === "entering" ? "500ms" : "0ms",
-                }}
-                className={`editorial-subcopy sm:mt-7 ${
-                  textPhase === "entering" ? "is-visible" : ""
-                }`}
-              >
-                Pick the movement. Scroll through the portal and explore every
-                frame at 60fps.
-              </p>
+            <div className="mt-10 grid grid-cols-1 gap-6 text-[15px] leading-[1.55] text-[#55555b] sm:mt-14 sm:grid-cols-2 sm:gap-8">
+              <div className="overflow-hidden">
+                <p style={copy1Style}>
+                  Hundreds of handcrafted motion presets, built for designers.
+                </p>
+              </div>
+              <div className="overflow-hidden sm:mt-6">
+                <p style={copy2Style}>
+                  Pick the movement. Drop it in your work. Skip the blank
+                  timeline.
+                </p>
+              </div>
             </div>
 
-            <div
-              ref={ctaRef}
-              style={{
-                opacity: 0,
-                pointerEvents: "none",
-                willChange: "opacity, transform",
-              }}
-              className="mt-8"
-            >
-              <button
-                type="button"
-                onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-                className="cta-bouncy-btn inline-flex cursor-pointer items-center gap-2.5 rounded-full bg-[#1d1d1f] px-5 py-2.5 text-[13px] font-medium text-white hover:bg-[#111113]"
+            <div className="mt-10 overflow-hidden py-1 sm:mt-12">
+              <div
+                style={{
+                  ...ctaStyle,
+                  pointerEvents: ctaReady ? "auto" : "none",
+                }}
               >
-                <span>Explore work</span>
-                <span className="relative inline-flex h-4 w-4 items-center justify-center overflow-hidden">
-                  <ArrowRightIcon className="cta-arrow-out h-3.5 w-3.5" />
-                  <ArrowRightIcon className="cta-arrow-in absolute inset-0 m-auto h-3.5 w-3.5" />
-                </span>
-              </button>
+                <a
+                  href="#work"
+                  className="inline-flex items-center gap-2.5 rounded-full bg-[#111113] px-6 py-3.5 text-[14px] font-medium text-white transition-transform duration-200 hover:scale-[1.02] active:scale-[0.98]"
+                >
+                  Explore presets
+                  <span aria-hidden="true">→</span>
+                </a>
+              </div>
             </div>
           </div>
-        </div>
+        </aside>
       </div>
-    </div>
+
+      {/* Minimal floating frosted pill header */}
+      <header className="pointer-events-none fixed inset-x-4 top-5 z-30 mx-auto max-w-6xl sm:inset-x-8">
+        <div className="pointer-events-auto flex h-[50px] items-center justify-between rounded-full border border-[#1d1d1f]/10 bg-white/50 px-5 backdrop-blur-[9px]">
+          <a
+            href="#"
+            className="text-sm font-bold tracking-[0.18em] uppercase"
+          >
+            Newww<span className="text-[#d81f26]">.</span>
+          </a>
+          <nav className="hidden items-center gap-7 text-[13px] font-medium tracking-wide sm:flex">
+            {NAV_LINKS.map((label) => (
+              <RollNavLink key={label} label={label} href="#" />
+            ))}
+          </nav>
+          <span className="text-[11px] font-medium tracking-[0.22em] uppercase opacity-50">
+            Canvas — 001
+          </span>
+        </div>
+      </header>
+    </main>
   );
 }
