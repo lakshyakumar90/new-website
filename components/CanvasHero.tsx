@@ -1837,12 +1837,13 @@ export default function CanvasHero() {
         // Strip current spring offset from baseWorld so offset stays cleanly additive & elastic
         const baseX = p.x - s.offset.x.x;
         const baseY = p.y - s.offset.y.x;
-        const az = Math.atan2(baseX, -baseY);
+        // Match cylinder theta convention: 0 = front/bottom (+Y screen), +pi/2 = right, pi = back/top (-Y screen)
+        const az = Math.atan2(baseX, baseY);
         const dist = Math.hypot(baseX, baseY);
         return { s, p, baseX, baseY, az, dist };
       });
 
-      const slotCount = Math.max(vw < 700 ? 20 : 32, rawEntries.length);
+      const slotCount = Math.max(vw < 700 ? 20 : 34, rawEntries.length);
       const slotAngles = Array.from(
         { length: slotCount },
         (_, i) => (i / slotCount) * Math.PI * 2,
@@ -1889,9 +1890,9 @@ export default function CanvasHero() {
         }
         usedSlots.add(slotIdx);
 
-        // Innermost cards gather FIRST (0.08), outermost cards gather LAST (0.44)
+        // Innermost cards gather FIRST (0.06), outermost cards gather LAST (0.42)
         const distNorm = clamp(e.dist / maxDist, 0, 1);
-        const gatherStart = lerp(0.08, 0.44, distNorm);
+        const gatherStart = lerp(0.06, 0.42, Math.pow(distNorm, 0.9));
 
         cards.push({
           picture: e.p.picture,
@@ -1910,7 +1911,7 @@ export default function CanvasHero() {
           isFill: false,
           slotAngle: slotAngles[slotIdx],
           gatherStart,
-          gatherDur: 0.26,
+          gatherDur: 0.28,
           offset: {
             x: { ...e.s.offset.x },
             y: { ...e.s.offset.y },
@@ -1928,30 +1929,42 @@ export default function CanvasHero() {
         });
       }
 
-      // Fill any remaining cylinder slots smoothly from center portal
-      const ringZ = FOCAL_V - FOCAL_V / RING_SCALE;
+      // Extra cylinder cards glide in smoothly from FAR outer edges along their exact radial slotAngle
+      const halfDiag = Math.hypot(vw * 0.5, vh * 0.5);
       let fillIdx = 0;
       for (let slotIdx = 0; slotIdx < slotCount; slotIdx++) {
         if (usedSlots.has(slotIdx)) continue;
         const ang = slotAngles[slotIdx];
+        const farFrac = 1.08 + ((fillIdx * 0.37) % 0.36);
+        const farDist = halfDiag * farFrac;
+        const farX = Math.sin(ang) * farDist;
+        const farY = Math.cos(ang) * farDist;
+        const farM = 1.15;
+        const farZ = FOCAL_V - FOCAL_V / farM;
+        const farRoll = ((fillIdx % 2 === 0 ? 1 : -1) * (0.28 + (fillIdx % 3) * 0.14));
+        const farQ = mulQuat(
+          quatFromRotVec([0, 0, farRoll]),
+          quatFromRotVec([0.12 * Math.cos(ang), -0.18 * Math.sin(ang), 0]),
+        );
+
         cards.push({
-          picture: (liveN + fillIdx++) % KINDS.length,
-          baseWorld: [0, 0, ringZ],
-          baseQuat: quatFromRotVec([0, ang + Math.PI / 2, 0]),
-          baseBend: 0,
-          baseFlutter: 0,
+          picture: (liveN + fillIdx) % KINDS.length,
+          baseWorld: [farX / farM, -farY / farM, farZ],
+          baseQuat: farQ,
+          baseBend: 0.38 * (fillIdx % 2 === 0 ? 1 : -1),
+          baseFlutter: 0.032,
           baseAxis: Math.PI / 2,
-          basePhase: fillIdx * 1.1,
-          m: RING_SCALE,
+          basePhase: fillIdx * 1.35,
+          m: farM,
           tubeActive: false,
           s: 0,
           toward: 1,
-          roll: 0,
+          roll: farRoll,
           angle: ang,
           isFill: true,
           slotAngle: ang,
-          gatherStart: 0.14 + (fillIdx % 5) * 0.04,
-          gatherDur: 0.28,
+          gatherStart: 0.24 + (fillIdx % 6) * 0.035,
+          gatherDur: 0.3,
           offset: { x: { x: 0, v: 0 }, y: { x: 0, v: 0 } },
           felt: [0, 0],
           turn: {
@@ -1961,9 +1974,10 @@ export default function CanvasHero() {
           },
           thrown: 0,
           curl: Math.PI / 2,
-          lastScreen: [frame.width / 2, frame.height / 2],
+          lastScreen: [frame.width / 2 + farX, frame.height / 2 + farY],
           lastGather: 0,
         });
+        fillIdx++;
       }
 
       frozenCards = cards;
@@ -2076,11 +2090,13 @@ export default function CanvasHero() {
         // Radial spoke orientation tilted with the cylinder ring
         const qCyl = mulQuat(qTilt, quatFromRotVec([0, theta + Math.PI / 2, 0]));
 
-        // Smooth curved flight from frozen portal world position to cylinder slot
+        // Smooth magnetic swoop from frozen portal (or far outer edge) into cylinder slot
+        const gatherArc = Math.sin(uGather * Math.PI);
+        const arcLiftZ = gatherArc * (c.isFill ? 65 : 32);
         const basePos: Vec3 = [
           lerp(c.baseWorld[0], cylPos[0], uGather),
           lerp(c.baseWorld[1], cylPos[1], uGather),
-          lerp(c.baseWorld[2], cylPos[2], uGather),
+          lerp(c.baseWorld[2], cylPos[2], uGather) + arcLiftZ,
         ];
 
         // Taper spring XY offset cleanly to 0 in the cylinder so hovered cards never break the ring
@@ -2105,13 +2121,16 @@ export default function CanvasHero() {
           qBase,
         );
 
-        // Organic paper bend & hover curl easing smoothly from wavy portal to crisp curved fin
+        // Organic paper bend + subtle aerodynamic bow while swooping into cylinder
         const cylBend = 0.14 * Math.sin(theta + cylRot * 0.5);
+        const swoopBow = gatherArc * 0.26 * (Math.sin(theta) >= 0 ? 1 : -1);
         const bend =
           lerp(c.baseBend, cylBend, uGather) +
+          swoopBow +
           c.thrown * lerp(1.15, 0.22, uGather);
         const flutter =
           lerp(c.baseFlutter, 0.01, uGather) +
+          gatherArc * 0.022 +
           c.thrown * lerp(0.055, 0.015, uGather);
         const [clampedBend, clampedFlutter] = clampCurvature(
           bend,
@@ -2122,7 +2141,7 @@ export default function CanvasHero() {
 
         const size = cardSize * lerp(1.0, cylScale, uGather);
         const corner = 0.036 * smootherstep(0.1, 0.65, uGather);
-        const alpha = c.isFill ? smootherstep(0.0, 0.45, uGather) : 1.0;
+        const alpha = c.isFill ? smootherstep(0.02, 0.22, uGather) : 1.0;
 
         // Release torus-tube wrap cleanly as soon as the card begins gathering
         const keepTube = c.tubeActive && uGather < 0.99;
