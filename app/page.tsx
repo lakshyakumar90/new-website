@@ -33,8 +33,10 @@ function RollNavLink({ label, href }: { label: string; href: string }) {
 
 export default function Home() {
   return (
-    <main className="relative h-dvh w-full overflow-hidden bg-[#f5f5f7] text-[#1d1d1f]">
-      <CanvasHero />
+    <main className="relative h-[420vh] w-full bg-[#f5f5f7] text-[#1d1d1f]">
+      <div className="sticky top-0 h-dvh w-full overflow-hidden">
+        <CanvasHero />
+      </div>
 
       {/* Minimal floating frosted pill header */}
       <header className="pointer-events-none fixed inset-x-4 top-5 z-30 mx-auto max-w-6xl sm:inset-x-8">

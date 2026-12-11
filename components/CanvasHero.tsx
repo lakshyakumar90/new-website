@@ -199,6 +199,10 @@ const smoothstep = (e0: number, e1: number, x: number) => {
   const t = clamp((x - e0) / (e1 - e0), 0, 1);
   return t * t * (3 - 2 * t);
 };
+const smootherstep = (e0: number, e1: number, x: number) => {
+  const t = clamp((x - e0) / (e1 - e0), 0, 1);
+  return t * t * t * (t * (t * 6 - 15) + 10);
+};
 const wrapHalfPi = (a: number) => Math.atan2(Math.sin(2 * a), Math.cos(2 * a)) * 0.5;
 const wrapPi = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -302,6 +306,23 @@ function nlerpQuat(a: Quat, b: Quat, t: number): Quat {
     a[2] * (1 - t) + b[2] * sign * t,
     a[3] * (1 - t) + b[3] * sign * t,
   ]);
+}
+
+function slerpQuat(a: Quat, b: Quat, t: number): Quat {
+  let dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+  const sign = dot < 0 ? -1 : 1;
+  dot = Math.abs(dot);
+  if (dot > 0.9995) return nlerpQuat(a, b, t);
+  const theta = Math.acos(clamp(dot, -1, 1));
+  const sinT = Math.sin(theta);
+  const w0 = Math.sin((1 - t) * theta) / sinT;
+  const w1 = (Math.sin(t * theta) / sinT) * sign;
+  return [
+    a[0] * w0 + b[0] * w1,
+    a[1] * w0 + b[1] * w1,
+    a[2] * w0 + b[2] * w1,
+    a[3] * w0 + b[3] * w1,
+  ];
 }
 
 function critDamp(val: number, vel: number, target: number, dt: number): [number, number] {
@@ -1154,13 +1175,14 @@ uniform sampler2D uAtlas;
 uniform vec2 uAtlasOffset;
 uniform vec2 uAtlasScale;
 uniform float uShade;
+uniform float uAlpha;
 
 ${vary} vec2 vUv;
 ${vary} vec3 vNormal;
 ${vary} float vShown;
 ${outDecl}
 void main() {
-  if (vShown < 0.004) discard;
+  if (vShown * uAlpha < 0.004) discard;
 
   vec2 uv = vUv;
   vec3 n = normalize(vNormal);
@@ -1176,7 +1198,7 @@ ${edgeCode}
   float lit = dot(n, normalize(vec3(-0.35, 0.5, 0.8)));
   float dim = 1.0 - uShade * (1.0 - smoothstep(-0.1, 0.8, lit));
 
-  float a = vShown * aa;
+  float a = vShown * uAlpha * aa;
   if (a < 0.004) discard;
   ${outName} = vec4(col.rgb * rimShade * dim * a, a);
 }
@@ -1257,6 +1279,7 @@ uniform vec2 uCentre;
 uniform vec2 uRing;      // (R * dpr, a * dpr)
 uniform float uPixel;    // dpr
 uniform vec3 uPaper;
+uniform vec2 uScrollModes; // (portalWeight, cylWeight)
 
 varying vec2 vUv;
 
@@ -1309,9 +1332,12 @@ void main() {
   vec2 dir = dist > 0.0 ? c / dist : vec2(0.0);
   float shorter = min(uSize.x, uSize.y);
 
-  // Magnifying center lens pull
+  float portalW = uScrollModes.x;
+  float cylW = uScrollModes.y;
+
+  // Magnifying center lens pull (fades out cleanly as cards gather into the cylinder)
   float far0 = dist / shorter;
-  float pull = 0.20 * exp(-far0 * far0 / (2.0 * 0.42 * 0.42));
+  float pull = 0.20 * portalW * exp(-far0 * far0 / (2.0 * 0.42 * 0.42));
 
   // Velocity-driven pointer fluid wake flow + curl (zero blur when pointer is stationary)
   vec2 flow = vec2(0.0);
@@ -1326,14 +1352,18 @@ void main() {
   vec2 seenAt = c * (1.0 - pull) - flow * 0.011 * uPixel;
   float d = length(seenAt);
 
-  // Dual-zone spectral smear: center portal lip + outer viewport edge
+  // Dual-zone spectral smear in portal mode + subtle optical edge softness in cylinder mode
   float x = (d - uRing.x) / max(uRing.y, 1.0);
-  float near = exp(-pow((x + 1.0) / 0.6, 2.0));
+  float near = portalW * exp(-pow((x + 1.0) / 0.6, 2.0));
   vec2 e = abs(2.0 * vUv - 1.0);
   float far = ease((max(e.x, e.y) - 0.8) / 0.2);
-  float portalReach = uRing.y * near * 0.460 + shorter * far * 0.058;
+  float portalReach = uRing.y * near * 0.460 + shorter * far * 0.058 * portalW;
 
-  vec2 stretch = dir * portalReach;
+  // Subtle Premotio optical DoF softness on the outer flanks of the finned cylinder
+  float cylFlank = smoothstep(0.16, 0.48, far0);
+  float cylReach = shorter * 0.0085 * cylFlank * cylW;
+
+  vec2 stretch = dir * (portalReach + cylReach);
   if (speed > 1.0) {
     vec2 way = flow / speed;
     float drawn = min(speed * 0.030, (shorter / uPixel) * 0.035) * uPixel;
@@ -1342,8 +1372,8 @@ void main() {
   float drawnOut = length(stretch);
   vec2 way = drawnOut > 0.0 ? stretch / drawnOut : dir;
 
-  // Bright white emergence light in the center hole
-  float light = exp(-pow(d / max(0.8 * (uRing.x - uRing.y), 1.0), 2.0));
+  // Bright white emergence light in the center hole (portal mode only)
+  float light = portalW * exp(-pow(d / max(0.8 * (uRing.x - uRing.y), 1.0), 2.0));
 
   ${
     halfPass
@@ -1457,6 +1487,50 @@ function buildSubdividedPlane(segs: number) {
     indices: new Uint16Array(indices),
   };
 }
+
+type FrozenCard = {
+  picture: number;
+  baseWorld: Vec3;
+  baseQuat: Quat;
+  baseBend: number;
+  baseFlutter: number;
+  baseAxis: number;
+  basePhase: number;
+  m: number;
+  tubeActive: boolean;
+  s: number;
+  toward: number;
+  roll: number;
+  angle: number;
+  isFill: boolean;
+  slotAngle: number;
+  gatherStart: number;
+  gatherDur: number;
+  // Live hover spring physics preserved seamlessly across freeze & cylinder modes
+  offset: { x: Spring1D; y: Spring1D };
+  felt: Vec2;
+  turn: { x: Spring1D; y: Spring1D; z: Spring1D };
+  thrown: number;
+  curl: number;
+  // Latest rendered 3D pose for accurate pointer hit-testing
+  lastScreen: Vec2;
+  lastGather: number;
+};
+
+type DrawCard = {
+  picture: number;
+  worldAt: Vec3;
+  q: Quat;
+  bend: number;
+  axis: number;
+  flutter: number;
+  phase: number;
+  size: number;
+  alpha: number;
+  depth: number;
+  tube: [number, number, number, number];
+  way: [number, number, number, number];
+};
 
 export default function CanvasHero() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -1740,6 +1814,338 @@ export default function CanvasHero() {
       for (const s of sheets) poseOf(s, MAX_DT);
     }
 
+    // ─── Scroll-Driven Freeze + Inner-to-Outer Finned Cylinder Choreography ──
+    const getScrollProgress = () => {
+      const maxScroll = Math.max(
+        1,
+        document.documentElement.scrollHeight - window.innerHeight,
+      );
+      return clamp(window.scrollY / maxScroll, 0, 1);
+    };
+
+    let targetScrollP = getScrollProgress();
+    let smoothScrollP = targetScrollP;
+    let frozenCards: FrozenCard[] | null = null;
+    let hoverClock = 0;
+
+    const capturePortalSnapshot = () => {
+      // Snapshot every live portal card with its exact pose & live spring physics
+      const rawEntries = sheets.map((s) => {
+        const p = poseOf(s, 0);
+        // Strip current spring offset from baseWorld so offset stays cleanly additive & elastic
+        const baseX = p.x - s.offset.x.x;
+        const baseY = p.y - s.offset.y.x;
+        const az = Math.atan2(baseX, -baseY);
+        const dist = Math.hypot(baseX, baseY);
+        return { s, p, baseX, baseY, az, dist };
+      });
+
+      const slotCount = Math.max(vw < 700 ? 16 : 26, rawEntries.length);
+      const slotAngles = Array.from(
+        { length: slotCount },
+        (_, i) => (i / slotCount) * Math.PI * 2,
+      );
+
+      // Sort live cards strictly by cyclic azimuth so angular lanes NEVER cross
+      rawEntries.sort((a, b) => a.az - b.az);
+
+      // Choose global cyclic shift minimizing angular distance to evenly spaced cylinder slots
+      let bestShift = 0;
+      let bestErr = Infinity;
+      const liveN = rawEntries.length;
+      if (liveN > 0) {
+        for (let shift = 0; shift < slotCount; shift++) {
+          let err = 0;
+          for (let i = 0; i < liveN; i++) {
+            const slotIdx =
+              (Math.round((i / liveN) * slotCount) + shift) % slotCount;
+            const d = wrapPi(rawEntries[i].az - slotAngles[slotIdx]);
+            err += d * d;
+          }
+          if (err < bestErr) {
+            bestErr = err;
+            bestShift = shift;
+          }
+        }
+      }
+
+      const maxDist = Math.max(
+        1,
+        ...rawEntries.map((e) => e.dist),
+        Math.hypot(vw * 0.5, vh * 0.5) * 0.85,
+      );
+
+      const usedSlots = new Set<number>();
+      const cards: FrozenCard[] = [];
+
+      for (let i = 0; i < liveN; i++) {
+        const e = rawEntries[i];
+        let slotIdx =
+          (Math.round((i / liveN) * slotCount) + bestShift) % slotCount;
+        while (usedSlots.has(slotIdx)) {
+          slotIdx = (slotIdx + 1) % slotCount;
+        }
+        usedSlots.add(slotIdx);
+
+        // Innermost cards gather FIRST (0.08), outermost cards gather LAST (0.44)
+        const distNorm = clamp(e.dist / maxDist, 0, 1);
+        const gatherStart = lerp(0.08, 0.44, distNorm);
+
+        cards.push({
+          picture: e.p.picture,
+          baseWorld: [e.baseX / e.p.m, -e.baseY / e.p.m, e.p.depth],
+          baseQuat: [...e.p.q],
+          baseBend: e.p.bend,
+          baseFlutter: e.p.flutter,
+          baseAxis: e.p.axis,
+          basePhase: e.p.phase,
+          m: e.p.m,
+          tubeActive: e.p.wrapped || e.p.toward < 1,
+          s: e.p.s,
+          toward: e.p.toward,
+          roll: e.p.roll,
+          angle: e.p.angle,
+          isFill: false,
+          slotAngle: slotAngles[slotIdx],
+          gatherStart,
+          gatherDur: 0.26,
+          offset: {
+            x: { ...e.s.offset.x },
+            y: { ...e.s.offset.y },
+          },
+          felt: [...e.s.felt],
+          turn: {
+            x: { ...e.s.turn.x },
+            y: { ...e.s.turn.y },
+            z: { ...e.s.turn.z },
+          },
+          thrown: e.s.thrown,
+          curl: e.s.curl,
+          lastScreen: [frame.width / 2 + e.p.x, frame.height / 2 + e.p.y],
+          lastGather: 0,
+        });
+      }
+
+      // Fill any remaining cylinder slots smoothly from center portal
+      const ringZ = FOCAL_V - FOCAL_V / RING_SCALE;
+      let fillIdx = 0;
+      for (let slotIdx = 0; slotIdx < slotCount; slotIdx++) {
+        if (usedSlots.has(slotIdx)) continue;
+        const ang = slotAngles[slotIdx];
+        cards.push({
+          picture: (liveN + fillIdx++) % KINDS.length,
+          baseWorld: [0, 0, ringZ],
+          baseQuat: quatFromRotVec([0, ang + Math.PI / 2, 0]),
+          baseBend: 0,
+          baseFlutter: 0,
+          baseAxis: Math.PI / 2,
+          basePhase: fillIdx * 1.1,
+          m: RING_SCALE,
+          tubeActive: false,
+          s: 0,
+          toward: 1,
+          roll: 0,
+          angle: ang,
+          isFill: true,
+          slotAngle: ang,
+          gatherStart: 0.14 + (fillIdx % 5) * 0.04,
+          gatherDur: 0.28,
+          offset: { x: { x: 0, v: 0 }, y: { x: 0, v: 0 } },
+          felt: [0, 0],
+          turn: {
+            x: { x: 0, v: 0 },
+            y: { x: 0, v: 0 },
+            z: { x: 0, v: 0 },
+          },
+          thrown: 0,
+          curl: Math.PI / 2,
+          lastScreen: [frame.width / 2, frame.height / 2],
+          lastGather: 0,
+        });
+      }
+
+      frozenCards = cards;
+    };
+
+    const stepFrozenInteraction = (ptr: PointerState, dt: number) => {
+      if (!frozenCards) return;
+      const radius = Math.max(
+        PUSH_RADIUS_MIN,
+        PUSH_RADIUS_FRAC * Math.min(frame.width, frame.height),
+      );
+      const feltBlend = 1 - Math.exp(-dt * 8);
+
+      for (const c of frozenCards) {
+        const screenPos = { x: c.lastScreen[0], y: c.lastScreen[1] };
+        const f = pointerForce(screenPos, radius, ptr);
+        // Full 1.0x portal push when frozen before gather; refined 0.28x tactile wobble once in cylinder
+        const hoverScale = lerp(1.0, 0.28, c.lastGather);
+
+        c.felt[0] += (f.fx * hoverScale - c.felt[0]) * feltBlend;
+        c.felt[1] += (f.fy * hoverScale - c.felt[1]) * feltBlend;
+        const [fx, fy] = c.felt;
+
+        c.offset.x = stepSpring(c.offset.x, fx, dt);
+        c.offset.y = stepSpring(c.offset.y, fy, dt);
+
+        const speed = Math.hypot(c.offset.x.v, c.offset.y.v);
+        const energy = Math.hypot(
+          speed,
+          0.6 * SPRING_OMEGA * Math.hypot(c.offset.x.x, c.offset.y.x),
+        );
+        const thrownTarget = smoothstep(0, 520, energy);
+        c.thrown +=
+          (thrownTarget - c.thrown) *
+          (1 - Math.exp(-dt * (thrownTarget > c.thrown ? 6 : 2.5)));
+
+        const targetCurl =
+          speed > 70
+            ? Math.atan2(-c.offset.y.v, c.offset.x.v) - c.roll
+            : c.baseAxis;
+        c.curl +=
+          Math.atan(Math.tan(targetCurl - c.curl)) * (1 - Math.exp(-dt * 3));
+
+        const torqueZ =
+          (screenPos.x - ptr.x) * fy - (screenPos.y - ptr.y) * fx;
+        const kTurn = TURN_OMEGA * TURN_OMEGA;
+        const softClip = (v: number) => TURN_LIMIT * Math.tanh(v / TURN_LIMIT);
+        const tiltWeight = lerp(1.0, 0.55, c.lastGather);
+        const tx = -(c.offset.y.v * 0.003 + fy * 0.0008);
+        const ty = -(c.offset.x.v * 0.003 + fx * 0.0008);
+
+        c.turn.x = stepSpring(
+          c.turn.x,
+          kTurn * tiltWeight * softClip(tx),
+          dt,
+          TURN_OMEGA,
+          TURN_ZETA,
+        );
+        c.turn.y = stepSpring(
+          c.turn.y,
+          kTurn * tiltWeight * softClip(ty),
+          dt,
+          TURN_OMEGA,
+          TURN_ZETA,
+        );
+        c.turn.z = stepSpring(
+          c.turn.z,
+          kTurn * tiltWeight * softClip(-torqueZ * 9e-6),
+          dt,
+          TURN_OMEGA,
+          TURN_ZETA,
+        );
+      }
+    };
+
+    const buildFrozenDrawCards = (
+      pScroll: number,
+      cardSize: number,
+    ): DrawCard[] => {
+      if (!frozenCards) return [];
+      const cylR = clamp(Math.min(vw, vh) * 0.3, 150, 310);
+      const cylCenterZ = -180;
+      const cylScale = vw < 700 ? 0.66 : 0.78;
+      // Smooth continuous Y-axis rotation on scroll once cylinder starts forming
+      const cylRot = smootherstep(0.42, 1.0, pScroll) * Math.PI * 1.45;
+      const out: DrawCard[] = [];
+
+      for (const c of frozenCards) {
+        const uGather = smootherstep(
+          c.gatherStart,
+          c.gatherStart + c.gatherDur,
+          pScroll,
+        );
+        c.lastGather = uGather;
+
+        // Finned / book-page cylinder pose: radial spokes standing around Y-axis
+        const theta = c.slotAngle + cylRot;
+        const cylPos: Vec3 = [
+          cylR * Math.sin(theta),
+          0,
+          cylCenterZ + cylR * Math.cos(theta),
+        ];
+        // Normal tangential (ry = theta + pi/2): front/back edge-on, left/right face-on
+        const qCyl = quatFromRotVec([0, theta + Math.PI / 2, 0]);
+
+        // Smooth curved flight from frozen portal world position to cylinder slot
+        const basePos: Vec3 = [
+          lerp(c.baseWorld[0], cylPos[0], uGather),
+          lerp(c.baseWorld[1], cylPos[1], uGather),
+          lerp(c.baseWorld[2], cylPos[2], uGather),
+        ];
+
+        // Perspective factor at basePos for converting screen-space spring offset to world units
+        const camZ = Math.max(10, FOCAL_V - basePos[2]);
+        const mCur = FOCAL_V / camZ;
+        const worldAt: Vec3 = [
+          basePos[0] + c.offset.x.x / mCur,
+          basePos[1] - c.offset.y.x / mCur,
+          basePos[2],
+        ];
+
+        // Update screen coordinate for next frame's pointer hit-testing
+        c.lastScreen = [
+          frame.width / 2 + worldAt[0] * mCur,
+          frame.height / 2 - worldAt[1] * mCur,
+        ];
+
+        const qBase = slerpQuat(c.baseQuat, qCyl, uGather);
+        const q = mulQuat(
+          quatFromRotVec([c.turn.x.x, c.turn.y.x, c.turn.z.x]),
+          qBase,
+        );
+
+        // Organic paper bend & hover curl easing smoothly from wavy portal to crisp curved fin
+        const cylBend = 0.14 * Math.sin(theta + cylRot * 0.5);
+        const bend =
+          lerp(c.baseBend, cylBend, uGather) +
+          c.thrown * lerp(1.15, 0.45, uGather);
+        const flutter =
+          lerp(c.baseFlutter, 0.012, uGather) +
+          c.thrown * lerp(0.055, 0.025, uGather);
+        const [clampedBend, clampedFlutter] = clampCurvature(
+          bend,
+          flutter,
+          CARD_ASPECT,
+          1,
+        );
+
+        const size = cardSize * lerp(1.0, cylScale, uGather);
+        const alpha = c.isFill ? smootherstep(0.0, 0.45, uGather) : 1.0;
+
+        // Release torus-tube wrap cleanly as soon as the card begins gathering
+        const keepTube = c.tubeActive && uGather < 0.99;
+        const tubeToward = lerp(c.toward, 1.0, smoothstep(0.0, 0.35, uGather));
+
+        out.push({
+          picture: c.picture,
+          worldAt,
+          q,
+          bend: clampedBend,
+          axis: lerp(c.curl, Math.PI / 2, uGather * 0.7),
+          flutter: clampedFlutter,
+          phase: c.basePhase + hoverClock * (0.4 + 4.5 * c.thrown),
+          size,
+          alpha,
+          depth: worldAt[2],
+          tube: [tubeToward, c.s / RING_SCALE, c.roll, keepTube ? size : 0],
+          way: [
+            Math.cos(c.angle),
+            -Math.sin(c.angle),
+            c.offset.x.x / RING_SCALE,
+            -c.offset.y.x / RING_SCALE,
+          ],
+        });
+      }
+
+      out.sort((a, b) => a.depth - b.depth);
+      return out;
+    };
+
+    const onScroll = () => {
+      targetScrollP = getScrollProgress();
+    };
+
     // ─── Pointer Tracking ────────────────────────────────────────────────────
     const pointer: PointerState = { x: 0, y: 0, vx: 0, vy: 0, active: false };
     let prevPtr: { x: number; y: number } | null = null;
@@ -1758,17 +2164,31 @@ export default function CanvasHero() {
       const rect = canvas.getBoundingClientRect();
       const px = e.clientX - rect.left;
       const py = e.clientY - rect.top;
-      for (const s of sheets) {
-        const p = poseOf(s, 0);
-        const sx = frame.width / 2 + p.x;
-        const sy = frame.height / 2 + p.y;
-        const dx = sx - px;
-        const dy = sy - py;
-        const dist = Math.hypot(dx, dy);
-        if (dist < 420 && dist > 1) {
-          const impulse = (1 - dist / 420) ** 2 * 950;
-          s.offset.x.v += (dx / dist) * impulse;
-          s.offset.y.v += (dy / dist) * impulse;
+      if (frozenCards) {
+        for (const c of frozenCards) {
+          const dx = c.lastScreen[0] - px;
+          const dy = c.lastScreen[1] - py;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 420 && dist > 1) {
+            const impulse =
+              (1 - dist / 420) ** 2 * lerp(950, 320, c.lastGather);
+            c.offset.x.v += (dx / dist) * impulse;
+            c.offset.y.v += (dy / dist) * impulse;
+          }
+        }
+      } else {
+        for (const s of sheets) {
+          const p = poseOf(s, 0);
+          const sx = frame.width / 2 + p.x;
+          const sy = frame.height / 2 + p.y;
+          const dx = sx - px;
+          const dy = sy - py;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 420 && dist > 1) {
+            const impulse = (1 - dist / 420) ** 2 * 950;
+            s.offset.x.v += (dx / dist) * impulse;
+            s.offset.y.v += (dy / dist) * impulse;
+          }
         }
       }
     };
@@ -2065,6 +2485,7 @@ export default function CanvasHero() {
           uAtlasOffset: gl.getUniformLocation(cardProg, "uAtlasOffset"),
           uAtlasScale: gl.getUniformLocation(cardProg, "uAtlasScale"),
           uShade: gl.getUniformLocation(cardProg, "uShade"),
+          uAlpha: gl.getUniformLocation(cardProg, "uAlpha"),
         };
 
         const getOptLocs = (prog: WebGLProgram) => ({
@@ -2080,6 +2501,7 @@ export default function CanvasHero() {
           uRing: gl.getUniformLocation(prog, "uRing"),
           uPixel: gl.getUniformLocation(prog, "uPixel"),
           uPaper: gl.getUniformLocation(prog, "uPaper"),
+          uScrollModes: gl.getUniformLocation(prog, "uScrollModes"),
         });
 
         const hLoc = getOptLocs(halfOptProg);
@@ -2138,6 +2560,10 @@ export default function CanvasHero() {
           gl.uniform2f(loc.uRing, ring.R * dpr, ring.a * dpr);
           gl.uniform1f(loc.uPixel, dpr);
           gl.uniform3f(loc.uPaper, PAPER_RGB[0], PAPER_RGB[1], PAPER_RGB[2]);
+
+          const portalW = 1 - smootherstep(0.08, 0.44, smoothScrollP);
+          const cylW = smootherstep(0.24, 0.62, smoothScrollP);
+          gl.uniform2f(loc.uScrollModes, portalW, cylW);
         };
 
         renderFrame = (dt: number) => {
@@ -2155,6 +2581,7 @@ export default function CanvasHero() {
           pointer.y = rawPtr.y;
           prevPtr = pointer.active ? { x: rawPtr.x, y: rawPtr.y } : null;
 
+          // Velocity-driven fluid wake runs seamlessly in BOTH portal & cylinder modes
           if (wakeEnabled && wakeProg && wLoc && wakeFbos && wakeTexs) {
             wakeIdleTime += dt;
             let from: Vec2 = [0, 0];
@@ -2206,13 +2633,66 @@ export default function CanvasHero() {
             }
           }
 
-          const simDt = reduced ? 0 : dt * 0.86;
-          if (!reduced) {
-            stepSimulation(simDt, pointer);
+          // Smooth velocity-capped scroll inertia (prevents sudden jumps on fast wheel flicks)
+          if (dt > 0) {
+            const sAlpha = 1 - Math.exp(-dt * 5.2);
+            const rawStep = (targetScrollP - smoothScrollP) * sAlpha;
+            const maxStep = dt * 0.85;
+            smoothScrollP += clamp(rawStep, -maxStep, maxStep);
+            if (Math.abs(targetScrollP - smoothScrollP) < 1e-4) {
+              smoothScrollP = targetScrollP;
+            }
+          } else {
+            smoothScrollP = targetScrollP;
           }
 
-          const poses = sheets.map((s) => poseOf(s, simDt));
-          poses.sort((a, b) => a.depth - b.depth);
+          const cardSize = 325 * frameScale(frame);
+          const atTop = targetScrollP < 0.004 && smoothScrollP < 0.008;
+          let drawCards: DrawCard[];
+
+          if (atTop) {
+            // Back at top: release frozen snapshot & resume live center-portal fountain
+            frozenCards = null;
+            const simDt = reduced ? 0 : dt * 0.86;
+            if (!reduced) {
+              stepSimulation(simDt, pointer);
+            }
+            const poses = sheets.map((s) => poseOf(s, simDt));
+            poses.sort((a, b) => a.depth - b.depth);
+            drawCards = poses.map((p) => {
+              const tubeActive = p.wrapped || p.toward < 1;
+              return {
+                picture: p.picture,
+                worldAt: [p.x / p.m, -p.y / p.m, p.depth],
+                q: p.q,
+                bend: p.bend,
+                axis: p.axis,
+                flutter: p.flutter,
+                phase: p.phase,
+                size: cardSize,
+                alpha: 1,
+                depth: p.depth,
+                tube: [p.toward, p.s / RING_SCALE, p.roll, tubeActive ? cardSize : 0],
+                way: [
+                  Math.cos(p.angle),
+                  -Math.sin(p.angle),
+                  p.pushed[0] / RING_SCALE,
+                  -p.pushed[1] / RING_SCALE,
+                ],
+              };
+            });
+          } else {
+            // Scrolled even a tiny bit: freeze center portal immediately, keep hover physics 100% live!
+            if (!frozenCards) capturePortalSnapshot();
+            if (!reduced && dt > 0) {
+              hoverClock += dt;
+              const clampedDt = clamp(dt, 0, MAX_DT);
+              for (let rem = clampedDt; rem > 1e-9; rem -= SUBSTEP) {
+                stepFrozenInteraction(pointer, Math.min(SUBSTEP, rem));
+              }
+            }
+            drawCards = buildFrozenDrawCards(smoothScrollP, cardSize);
+          }
 
           // ── Pass 1: Render 3D Wavy Cards into Transparent RGBA+Depth FBO ───
           gl.bindFramebuffer(gl.FRAMEBUFFER, sheetsFbo);
@@ -2227,8 +2707,7 @@ export default function CanvasHero() {
           gl.depthMask(true);
 
           const ring = ringMetrics(frame);
-          const cardSize = 325 * frameScale(frame);
-          const totalSlots = Math.max(1, poses.length);
+          const totalSlots = Math.max(1, drawCards.length);
 
           gl.useProgram(cardProg);
           gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
@@ -2254,36 +2733,24 @@ export default function CanvasHero() {
           gl.uniform2f(cLoc.uAtlasScale, atlasScaleU, atlasScaleV);
           gl.uniform1f(cLoc.uShade, 0.3);
 
-          for (let i = 0; i < poses.length; i++) {
-            const p = poses[i];
+          for (let i = 0; i < drawCards.length; i++) {
+            const p = drawCards[i];
             const col = p.picture % 4;
             const row = Math.floor(p.picture / 4);
-            const tubeActive = p.wrapped || p.toward < 1;
 
             gl.uniform2f(
               cLoc.uAtlasOffset,
               (col * CELL_W) / ATLAS_W,
               (row * CELL_H) / ATLAS_H,
             );
-            gl.uniform1f(cLoc.uSize, cardSize);
-            gl.uniform3f(cLoc.uAt, p.x / p.m, -p.y / p.m, p.depth);
+            gl.uniform1f(cLoc.uSize, p.size);
+            gl.uniform3f(cLoc.uAt, p.worldAt[0], p.worldAt[1], p.worldAt[2]);
             gl.uniform4f(cLoc.uQuat, p.q[0], p.q[1], p.q[2], p.q[3]);
             gl.uniform4f(cLoc.uPaper, p.bend, p.axis, p.flutter, p.phase);
-            gl.uniform4f(
-              cLoc.uTube,
-              p.toward,
-              p.s / RING_SCALE,
-              p.roll,
-              tubeActive ? cardSize : 0,
-            );
-            gl.uniform4f(
-              cLoc.uWay,
-              Math.cos(p.angle),
-              -Math.sin(p.angle),
-              p.pushed[0] / RING_SCALE,
-              -p.pushed[1] / RING_SCALE,
-            );
+            gl.uniform4f(cLoc.uTube, p.tube[0], p.tube[1], p.tube[2], p.tube[3]);
+            gl.uniform4f(cLoc.uWay, p.way[0], p.way[1], p.way[2], p.way[3]);
             gl.uniform2f(cLoc.uDepthSlot, i, totalSlots);
+            gl.uniform1f(cLoc.uAlpha, p.alpha);
 
             gl.drawElements(
               gl.TRIANGLES,
@@ -2389,6 +2856,7 @@ export default function CanvasHero() {
       canvas.height = Math.max(1, Math.round(vh * dpr));
       frame = { width: vw, height: vh };
       spawnInterval = avgLife() / getTargetCount();
+      targetScrollP = getScrollProgress();
       for (const s of sheets) {
         const age = simTime - s.born;
         const oldRail = s.rail;
@@ -2430,6 +2898,7 @@ export default function CanvasHero() {
     window.addEventListener("pointermove", onPointerMove, { passive: true });
     window.addEventListener("pointerleave", onPointerLeave, { passive: true });
     window.addEventListener("pointerdown", onPointerDown, { passive: true });
+    window.addEventListener("scroll", onScroll, { passive: true });
     document.addEventListener("visibilitychange", onVisibilityChange);
 
     if (reduced) {
@@ -2444,6 +2913,7 @@ export default function CanvasHero() {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerleave", onPointerLeave);
       window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("scroll", onScroll);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       cleanupRenderer?.();
     };
