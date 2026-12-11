@@ -1886,16 +1886,17 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
 
       // Stage 1 & 2: Elevated 3D Circular Rolodex Cylinder — rotates and drifts smoothly left as cards peel
       const cylExpand = smootherstep(0.42, 0.64, p);
-      const peelShift = smootherstep(0.48, 0.80, p);
+      const peelShift = smootherstep(0.48, 0.82, p);
       const cylR =
         clamp(Math.min(vw, vh) * 0.27, 135, 305) * lerp(1.0, 1.15, cylExpand);
-      const cylSpin = p * Math.PI * 1.15 + choreoTime * 0.06;
+      // Phase-aligned so i = 0 starts on the back-right side (sin > 0, cos < 0) at p = 0.48 and peels right -> left
+      const cylSpin = p * Math.PI * 1.15 + choreoTime * 0.05;
       const cylPitch = quatFromEulerXYZ(0.28, 0, 0);
       const cylScale = vw < 700 ? 0.56 : 0.66;
-      const cylCenterX = vw < 768 ? 0 : -vw * 0.085 * peelShift;
+      const cylCenterX = vw < 768 ? 0 : -vw * 0.10 * peelShift;
 
       // Stage 4: Dramatic Diagonal Isometric Perspective Grid — starts wider, then glides slightly left as right panel expands
-      const panelExpand = smootherstep(0.82, 0.98, p);
+      const panelExpand = smootherstep(0.84, 0.97, p);
       const gridQ = quatFromEulerXYZ(-0.60, 0.34, 0.54);
       const gridScale = vw < 700 ? 0.58 : 0.78;
       const stepX = cardSize * gridScale * CARD_ASPECT * 1.09;
@@ -1915,7 +1916,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         const picture = paired ? paired.picture : card.picture;
 
         // 1) Cylinder Pose — back cards rise gently above front cards; cylinder drifts left during peel
-        const angle = (i / count) * Math.PI * 2 + cylSpin + Math.PI;
+        const angle = -(i / count) * Math.PI * 2 + cylSpin + Math.PI * 0.12;
         const rawCyl: Vec3 = [
           cylR * Math.sin(angle),
           Math.sin(angle * 2 + choreoTime * 0.65) * 3.5,
@@ -1984,10 +1985,10 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           choreoQ = gridQ;
           choreoScale = gridScale;
         } else {
-          // Cohesive ribbon lifting up & over the back-top of the rotating cylinder toward the left grid
-          const ctrlX = lerp(cylPos[0], gridPos[0], 0.42) + vw * 0.02;
-          const ctrlY = Math.max(cylPos[1], gridPos[1]) + vh * 0.18;
-          const ctrlZ = lerp(cylPos[2], gridPos[2], 0.5) - 95;
+          // Cohesive ribbon launching from the back-right of the cylinder and arching gracefully over to the left grid
+          const ctrlX = lerp(cylPos[0], gridPos[0], 0.36) + vw * 0.09;
+          const ctrlY = Math.max(cylPos[1], gridPos[1]) + vh * 0.21;
+          const ctrlZ = lerp(cylPos[2], gridPos[2], 0.5) - 90;
           const omt = 1 - uPeel;
           choreoPos = [
             omt * omt * cylPos[0] + 2 * omt * uPeel * ctrlX + uPeel * uPeel * gridPos[0],

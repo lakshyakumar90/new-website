@@ -8,6 +8,9 @@ const HEADLINE_LINES = [
   ["the", "good"],
   ["part"],
 ];
+const TOTAL_WORDS = HEADLINE_LINES.reduce((acc, l) => acc + l.length, 0);
+
+type RevealPhase = "idle" | "entering" | "exiting";
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const smooth = (e0: number, e1: number, x: number) => {
@@ -39,8 +42,8 @@ function ArrowRightIcon({ className }: { className?: string }) {
 }
 
 export default function Home() {
-  const [textRevealed, setTextRevealed] = useState(false);
-  const revealedRef = useRef(false);
+  const [textPhase, setTextPhase] = useState<RevealPhase>("idle");
+  const phaseRef = useRef<RevealPhase>("idle");
   const headerRef = useRef<HTMLElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const ctaRef = useRef<HTMLDivElement>(null);
@@ -48,31 +51,32 @@ export default function Home() {
   const handleScrollProgress = useCallback((p: number) => {
     // Floating header glides gently out as the full 50/50 editorial split settles, and returns on scroll up
     if (headerRef.current) {
-      const hHide = smooth(0.84, 0.95, p);
+      const hHide = smooth(0.86, 0.96, p);
       headerRef.current.style.opacity = (1 - hHide).toFixed(3);
       headerRef.current.style.transform = `translate3d(0, ${-hHide * 24}px, 0)`;
       headerRef.current.style.pointerEvents = hHide > 0.7 ? "none" : "auto";
     }
 
-    // Right-side #f5f5f7 split curtain expands smoothly from 0% -> 50% width
-    const panel = smoother(0.82, 0.95, p);
+    // Right-side #f5f5f7 split panel (carrying the editorial text) expands smoothly from right -> 50% width
+    const panel = smoother(0.84, 0.96, p);
     if (panelRef.current) {
       panelRef.current.style.transform = `translate3d(${((1 - panel) * 100).toFixed(2)}%, 0, 0)`;
-      panelRef.current.style.opacity = smooth(0.81, 0.87, p).toFixed(3);
+      panelRef.current.style.opacity = smooth(0.82, 0.89, p).toFixed(3);
+      panelRef.current.style.pointerEvents = panel > 0.65 ? "auto" : "none";
     }
 
-    // Trigger self-playing text reveal late (once grid & right panel arrive), and reset when scrolling back up
-    if (!revealedRef.current && p >= 0.86) {
-      revealedRef.current = true;
-      setTextRevealed(true);
-    } else if (revealedRef.current && p < 0.81) {
-      revealedRef.current = false;
-      setTextRevealed(false);
+    // Late self-playing text enter (>= 0.89) & smooth symmetric reverse exit (< 0.85, never disappears instantly!)
+    if (phaseRef.current !== "entering" && p >= 0.89) {
+      phaseRef.current = "entering";
+      setTextPhase("entering");
+    } else if (phaseRef.current === "entering" && p < 0.85) {
+      phaseRef.current = "exiting";
+      setTextPhase("exiting");
     }
 
     // Button comes in ON SCROLL at the very end, after all text has appeared
     if (ctaRef.current) {
-      const b = smoother(0.92, 0.99, p);
+      const b = smoother(0.935, 0.995, p);
       ctaRef.current.style.opacity = b.toFixed(3);
       ctaRef.current.style.transform = `translate3d(0, ${((1 - b) * 18).toFixed(2)}px, 0)`;
       ctaRef.current.style.pointerEvents = b > 0.5 ? "auto" : "none";
@@ -125,104 +129,100 @@ export default function Home() {
           </div>
         </header>
 
-        {/* Animated right-side #f5f5f7 split curtain claiming 50% width cleanly on scroll */}
+        {/* Right-side expanding #f5f5f7 split panel carrying the editorial text inside */}
         <div
           ref={panelRef}
           style={{
             transform: "translate3d(100%, 0, 0)",
             opacity: 0,
+            pointerEvents: "none",
             willChange: "transform, opacity",
           }}
-          className="pointer-events-none fixed inset-y-0 right-0 z-10 hidden w-[50.5%] bg-[#f5f5f7] md:block"
-        />
-
-        {/* Right-side editorial reveal: text plays itself once triggered; CTA button enters on scroll at end */}
-        <section
-          className={`fixed inset-0 z-20 flex items-end justify-center px-6 pb-12 md:items-center md:justify-end md:px-0 md:pb-0 ${
-            textRevealed ? "pointer-events-auto visible" : "pointer-events-none invisible"
-          }`}
+          className="fixed inset-y-0 right-0 z-20 flex w-full items-end bg-[#f5f5f7]/95 px-6 pb-12 backdrop-blur-sm md:w-[50.5%] md:items-center md:bg-[#f5f5f7] md:px-14 md:pb-0 md:backdrop-blur-none lg:px-20 xl:px-24"
         >
-          <div className="w-full max-w-md md:w-1/2 md:max-w-none md:px-14 lg:px-20 xl:px-24">
-            <div className="max-w-lg">
-              <h1 className="text-[clamp(2.75rem,5.8vw,5.25rem)] leading-[0.98] font-medium tracking-[-0.04em] text-[#1d1d1f]">
-                {HEADLINE_LINES.map((line, lIdx) => (
-                  <span
-                    key={lIdx}
-                    className="block overflow-hidden py-[0.06em]"
-                  >
-                    {line.map((word) => {
-                      const idx = wordCounter++;
-                      return (
-                        <span
-                          key={word}
-                          style={{
-                            animationDelay: textRevealed
-                              ? `${idx * 75}ms`
-                              : "0ms",
-                          }}
-                          className={`heading-word mr-[0.22em] inline-block ${
-                            textRevealed ? "is-visible" : ""
-                          }`}
-                        >
-                          {word}
-                        </span>
-                      );
-                    })}
-                  </span>
-                ))}
-              </h1>
-
-              <div className="mt-7 grid grid-cols-1 gap-5 text-[14px] leading-relaxed text-[#1d1d1f]/75 sm:grid-cols-2">
-                <p
-                  style={{
-                    transitionDelay: textRevealed ? "380ms" : "0ms",
-                  }}
-                  className={`editorial-subcopy ${
-                    textRevealed ? "is-visible" : ""
-                  }`}
+          <div className="w-full max-w-lg">
+            <h1 className="text-[clamp(2.75rem,5.8vw,5.25rem)] leading-[0.98] font-medium tracking-[-0.04em] text-[#1d1d1f]">
+              {HEADLINE_LINES.map((line, lIdx) => (
+                <span
+                  key={lIdx}
+                  className="block overflow-hidden py-[0.06em]"
                 >
-                  Handcrafted motion systems and tactile digital posters, built
-                  for designers who care about feel.
-                </p>
-                <p
-                  style={{
-                    transitionDelay: textRevealed ? "480ms" : "0ms",
-                  }}
-                  className={`editorial-subcopy sm:mt-7 ${
-                    textRevealed ? "is-visible" : ""
-                  }`}
-                >
-                  Pick the movement. Scroll through the portal and explore every
-                  frame at 60fps.
-                </p>
-              </div>
+                  {line.map((word) => {
+                    const idx = wordCounter++;
+                    const delay =
+                      textPhase === "entering"
+                        ? `${idx * 75}ms`
+                        : textPhase === "exiting"
+                          ? `${(TOTAL_WORDS - 1 - idx) * 55}ms`
+                          : "0ms";
+                    const phaseClass =
+                      textPhase === "entering"
+                        ? "is-entering"
+                        : textPhase === "exiting"
+                          ? "is-exiting"
+                          : "";
+                    return (
+                      <span
+                        key={word}
+                        style={{ animationDelay: delay }}
+                        className={`heading-word mr-[0.22em] inline-block ${phaseClass}`}
+                      >
+                        {word}
+                      </span>
+                    );
+                  })}
+                </span>
+              ))}
+            </h1>
 
-              <div
-                ref={ctaRef}
+            <div className="mt-7 grid grid-cols-1 gap-5 text-[14px] leading-relaxed text-[#1d1d1f]/75 sm:grid-cols-2">
+              <p
                 style={{
-                  opacity: 0,
-                  pointerEvents: "none",
-                  willChange: "opacity, transform",
+                  transitionDelay: textPhase === "entering" ? "380ms" : "40ms",
                 }}
-                className="mt-8"
+                className={`editorial-subcopy ${
+                  textPhase === "entering" ? "is-visible" : ""
+                }`}
               >
-                <button
-                  type="button"
-                  onClick={() =>
-                    window.scrollTo({ top: 0, behavior: "smooth" })
-                  }
-                  className="cta-bouncy-btn inline-flex cursor-pointer items-center gap-2.5 rounded-full bg-[#1d1d1f] px-5 py-2.5 text-[13px] font-medium text-white hover:bg-[#111113]"
-                >
-                  <span>Explore work</span>
-                  <span className="relative inline-flex h-4 w-4 items-center justify-center overflow-hidden">
-                    <ArrowRightIcon className="cta-arrow-out h-3.5 w-3.5" />
-                    <ArrowRightIcon className="cta-arrow-in absolute inset-0 m-auto h-3.5 w-3.5" />
-                  </span>
-                </button>
-              </div>
+                Handcrafted motion systems and tactile digital posters, built
+                for designers who care about feel.
+              </p>
+              <p
+                style={{
+                  transitionDelay: textPhase === "entering" ? "480ms" : "0ms",
+                }}
+                className={`editorial-subcopy sm:mt-7 ${
+                  textPhase === "entering" ? "is-visible" : ""
+                }`}
+              >
+                Pick the movement. Scroll through the portal and explore every
+                frame at 60fps.
+              </p>
+            </div>
+
+            <div
+              ref={ctaRef}
+              style={{
+                opacity: 0,
+                pointerEvents: "none",
+                willChange: "opacity, transform",
+              }}
+              className="mt-8"
+            >
+              <button
+                type="button"
+                onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+                className="cta-bouncy-btn inline-flex cursor-pointer items-center gap-2.5 rounded-full bg-[#1d1d1f] px-5 py-2.5 text-[13px] font-medium text-white hover:bg-[#111113]"
+              >
+                <span>Explore work</span>
+                <span className="relative inline-flex h-4 w-4 items-center justify-center overflow-hidden">
+                  <ArrowRightIcon className="cta-arrow-out h-3.5 w-3.5" />
+                  <ArrowRightIcon className="cta-arrow-in absolute inset-0 m-auto h-3.5 w-3.5" />
+                </span>
+              </button>
             </div>
           </div>
-        </section>
+        </div>
       </div>
     </div>
   );
