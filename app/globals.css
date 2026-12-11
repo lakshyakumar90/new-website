@@ -19,7 +19,7 @@ body {
   overscroll-behavior: none;
 }
 
-/* Staggered vertical character-roll hover for navbar links */
+/* Staggered vertical character-roll hover for navbar links (no duplicate DOM text nodes) */
 .app-link--roll {
   display: inline-flex;
   align-items: center;
@@ -35,22 +35,21 @@ body {
   height: 1.15em;
 }
 
-.app-link__char-top,
-.app-link__char-bot {
+.app-link__char-top {
   display: block;
   transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
 
-.app-link__char-bot {
+.app-link__char-top::after {
+  content: attr(data-char);
   position: absolute;
   left: 0;
   top: 100%;
+  display: block;
 }
 
 .app-link--roll:hover .app-link__char-top,
-.app-link--roll:focus-visible .app-link__char-top,
-.app-link--roll:hover .app-link__char-bot,
-.app-link--roll:focus-visible .app-link__char-bot {
+.app-link--roll:focus-visible .app-link__char-top {
   transform: translate3d(0, -100%, 0);
 }
