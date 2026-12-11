@@ -15,22 +15,15 @@ export default function Home() {
   const wordRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const copyRef = useRef<HTMLDivElement>(null);
   const ctaRef = useRef<HTMLDivElement>(null);
-  const cueRef = useRef<HTMLDivElement>(null);
   const editorialWrapRef = useRef<HTMLDivElement>(null);
 
   const handleScrollProgress = useCallback((p: number) => {
-    // Scroll hint fades out cleanly as soon as the user begins scrolling
-    if (cueRef.current) {
-      const cueOpacity = 1 - smooth(0.01, 0.08, p);
-      cueRef.current.style.opacity = cueOpacity.toFixed(3);
-      cueRef.current.style.transform = `translate3d(0, ${(1 - cueOpacity) * 10}px, 0)`;
-    }
-
-    // Editorial word-by-word reveal on the right half once the tilted grid settles
     const overall = smooth(0.76, 0.96, p);
     if (editorialWrapRef.current) {
-      editorialWrapRef.current.style.pointerEvents = overall > 0.65 ? "auto" : "none";
-      editorialWrapRef.current.style.visibility = overall > 0.005 ? "visible" : "hidden";
+      editorialWrapRef.current.style.pointerEvents =
+        overall > 0.65 ? "auto" : "none";
+      editorialWrapRef.current.style.visibility =
+        overall > 0.005 ? "visible" : "hidden";
     }
 
     HEADLINE_WORDS.forEach((_, idx) => {
@@ -56,11 +49,11 @@ export default function Home() {
   }, []);
 
   return (
-    <div className="relative h-[500vh] w-full bg-[#f5f5f7] text-[#1d1d1f]">
+    <div className="relative h-[600vh] w-full bg-[#f5f5f7] text-[#1d1d1f]">
       <div className="sticky top-0 h-dvh w-full overflow-hidden">
         <CanvasHero onScrollProgress={handleScrollProgress} />
 
-        {/* Floating glass header */}
+        {/* Minimal floating glass header */}
         <header className="pointer-events-none fixed inset-x-4 top-5 z-20 mx-auto max-w-6xl sm:inset-x-8">
           <div className="pointer-events-auto flex h-14 items-center justify-between rounded-full border border-black/10 bg-white/55 px-5 backdrop-blur-md">
             <a
@@ -101,7 +94,7 @@ export default function Home() {
           style={{ visibility: "hidden", pointerEvents: "none" }}
           className="fixed inset-0 z-10 flex items-end justify-center px-6 pb-12 md:items-center md:justify-end md:px-14 md:pb-0 lg:px-24"
         >
-          <div className="w-full max-w-md md:w-[42%] lg:max-w-lg">
+          <div className="w-full max-w-md md:w-[40%] lg:max-w-lg">
             <h1 className="text-[clamp(2.5rem,5.6vw,4.75rem)] leading-[0.98] font-semibold tracking-[-0.04em] text-[#1d1d1f]">
               {HEADLINE_WORDS.map((word, idx) => (
                 <span
@@ -148,16 +141,6 @@ export default function Home() {
             </div>
           </div>
         </section>
-
-        {/* Subtle bottom scroll cue at p = 0 */}
-        <div
-          ref={cueRef}
-          className="pointer-events-none fixed inset-x-0 bottom-6 z-10 flex justify-center"
-        >
-          <div className="rounded-full border border-black/10 bg-white/55 px-4 py-1.5 text-[11px] font-medium tracking-[0.18em] text-[#1d1d1f]/65 uppercase backdrop-blur-md">
-            Scroll to explore ↓
-          </div>
-        </div>
       </div>
     </div>
   );
