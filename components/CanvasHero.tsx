@@ -129,12 +129,12 @@ const NEAR_RANGE: Vec2 = [0.7, 1.2];
 const EXIT_ANGLE = (50 * Math.PI) / 180;
 const CARD_ASPECT = 320 / 400; // 4:5 portrait posters
 
-const POSTER_W = 256;
-const POSTER_H = 320;
-const ATLAS_W = 1024;
-const ATLAS_H = 1024;
-const CELL_W = 256;
-const CELL_H = 512;
+const POSTER_W = 512;
+const POSTER_H = 640;
+const ATLAS_W = 2048;
+const ATLAS_H = 2048;
+const CELL_W = 512;
+const CELL_H = 1024;
 
 const KINDS: PosterKind[] = [
   "red",
@@ -1342,15 +1342,15 @@ void main() {
   float far = ease((max(e.x, e.y) - 0.8) / 0.2);
   float portalReach = (uRing.y * near * 0.76 + shorter * far * 0.08) * portalW;
 
-  // Subtle vertical/radial optical softness on the spinning 3D cylinder
-  float ringEdge = smoothstep(0.08, 0.34, far0);
-  float ringReach = shorter * 0.016 * ringEdge * ringW;
+  // Very subtle edge softness on cylinder so poster typography stays crisp and readable
+  float ringEdge = smoothstep(0.14, 0.40, far0);
+  float ringReach = shorter * 0.006 * ringEdge * ringW;
 
-  // Tilt-shift depth-of-field toward far top-left & far bottom-left of tilted diagonal grid
+  // Gentle tilt-shift depth-of-field on far top-left corner while foreground cards remain razor-sharp
   float dofAxis = clamp(dot(vUv - vec2(0.38, 0.40), vec2(-0.72, 0.72)), 0.0, 1.0);
-  float dofBack = ease(smoothstep(0.18, 0.68, dofAxis));
-  float dofFarLeft = ease(smoothstep(0.28, 0.02, vUv.x) * smoothstep(0.45, 0.05, vUv.y));
-  float gridReach = shorter * (0.022 * dofBack + 0.016 * dofFarLeft) * gridW;
+  float dofBack = ease(smoothstep(0.26, 0.74, dofAxis));
+  float dofFarLeft = ease(smoothstep(0.24, 0.02, vUv.x) * smoothstep(0.40, 0.05, vUv.y));
+  float gridReach = shorter * (0.013 * dofBack + 0.009 * dofFarLeft) * gridW;
 
   vec2 gridDir = normalize(vec2(-0.68, 0.73));
   vec2 stretch = dir * (portalReach + ringReach) + gridDir * gridReach + hoverDir * (shorter * 0.032 * hoverAura);
@@ -1831,7 +1831,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           row,
           // Unhurried cylinder formation (0.03 -> 0.45) and smooth sequential peel (0.48 -> 0.86)
           gatherStart: 0.03 + gatherOrder * 0.20,
-          peelStart: 0.48 + peelOrder * 0.26,
+          peelStart: 0.46 + peelOrder * 0.23,
           smooth: null,
           hoverLift: 0,
         });
@@ -1884,26 +1884,25 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       const rows = Math.ceil(count / cols);
       const sc = frameScale(frame);
 
-      // Stage 1 & 2: Elevated 3D Circular Rolodex Cylinder — rotates and drifts smoothly left as cards peel
-      const cylExpand = smootherstep(0.42, 0.64, p);
+      // Stage 1 & 2: Elevated 3D Circular Rolodex Cylinder — generous readable cards, expanding & drifting left on peel
+      const cylExpand = smootherstep(0.42, 0.68, p);
       const peelShift = smootherstep(0.48, 0.82, p);
       const cylR =
-        clamp(Math.min(vw, vh) * 0.27, 135, 305) * lerp(1.0, 1.15, cylExpand);
-      // Phase-aligned so i = 0 starts on the back-right side (sin > 0, cos < 0) at p = 0.48 and peels right -> left
-      const cylSpin = p * Math.PI * 1.15 + choreoTime * 0.05;
+        clamp(Math.min(vw, vh) * 0.29, 145, 330) * lerp(1.0, 1.22, cylExpand);
+      const cylSpin = p * Math.PI * 1.12 + choreoTime * 0.05;
       const cylPitch = quatFromEulerXYZ(0.28, 0, 0);
-      const cylScale = vw < 700 ? 0.56 : 0.66;
+      const cylScale = vw < 700 ? 0.64 : 0.78;
       const cylCenterX = vw < 768 ? 0 : -vw * 0.10 * peelShift;
 
-      // Stage 4: Dramatic Diagonal Isometric Perspective Grid — starts wider, then glides slightly left as right panel expands
-      const panelExpand = smootherstep(0.84, 0.97, p);
-      const gridQ = quatFromEulerXYZ(-0.60, 0.34, 0.54);
-      const gridScale = vw < 700 ? 0.58 : 0.78;
-      const stepX = cardSize * gridScale * CARD_ASPECT * 1.09;
-      const stepY = cardSize * gridScale * 1.08;
-      const gridCenterX = vw < 768 ? 0 : lerp(-vw * 0.13, -vw * 0.23, panelExpand);
+      // Stage 4: Large, readable diagonal isometric grid syncing smoothly with the slow white panel (0.72 -> 0.89)
+      const panelExpand = smootherstep(0.72, 0.89, p);
+      const gridQ = quatFromEulerXYZ(-0.56, 0.32, 0.52);
+      const gridScale = vw < 700 ? 0.66 : 0.90;
+      const stepX = cardSize * gridScale * CARD_ASPECT * 1.07;
+      const stepY = cardSize * gridScale * 1.06;
+      const gridCenterX = vw < 768 ? 0 : lerp(-vw * 0.12, -vw * 0.24, panelExpand);
       const gridCenterY = vw < 768 ? vh * 0.12 : vh * 0.02;
-      const gridCenterZ = vw < 768 ? -160 : 55;
+      const gridCenterZ = vw < 768 ? -140 : 75;
       const gridNormal = rotateByQuat(gridQ, [0, 0, 1]);
 
       const cornerRadius = 0.04 * smootherstep(0.10, 0.42, p);
@@ -1997,7 +1996,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           ];
           const bankQ = quatFromEulerXYZ(-0.16 * arcWave, 0.12 * arcWave, 0.22 * arcWave);
           choreoQ = mulQuat(bankQ, slerpQuat(cylQ, gridQ, uPeel));
-          choreoScale = lerp(cylScale, gridScale, uPeel);
+          choreoScale = lerp(cylScale, gridScale, uPeel) + arcWave * 0.14;
         }
 
         // Silky, expressive paper waviness across all phases (concave scoop in grid + sweeping flex in ribbon)

@@ -44,39 +44,31 @@ function ArrowRightIcon({ className }: { className?: string }) {
 export default function Home() {
   const [textPhase, setTextPhase] = useState<RevealPhase>("idle");
   const phaseRef = useRef<RevealPhase>("idle");
-  const headerRef = useRef<HTMLElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const ctaRef = useRef<HTMLDivElement>(null);
 
   const handleScrollProgress = useCallback((p: number) => {
-    // Floating header glides gently out as the full 50/50 editorial split settles, and returns on scroll up
-    if (headerRef.current) {
-      const hHide = smooth(0.86, 0.96, p);
-      headerRef.current.style.opacity = (1 - hHide).toFixed(3);
-      headerRef.current.style.transform = `translate3d(0, ${-hHide * 24}px, 0)`;
-      headerRef.current.style.pointerEvents = hHide > 0.7 ? "none" : "auto";
-    }
-
-    // Right-side #f5f5f7 split panel (carrying the editorial text) expands smoothly from right -> 50% width
-    const panel = smoother(0.84, 0.96, p);
+    // Slow, deliberate white #f5f5f7 right-side panel arrival (0.72 -> 0.89)
+    const panel = smoother(0.72, 0.89, p);
     if (panelRef.current) {
       panelRef.current.style.transform = `translate3d(${((1 - panel) * 100).toFixed(2)}%, 0, 0)`;
-      panelRef.current.style.opacity = smooth(0.82, 0.89, p).toFixed(3);
-      panelRef.current.style.pointerEvents = panel > 0.65 ? "auto" : "none";
+      panelRef.current.style.opacity = smooth(0.71, 0.78, p).toFixed(3);
+      panelRef.current.style.pointerEvents = panel > 0.7 ? "auto" : "none";
     }
 
-    // Late self-playing text enter (>= 0.89) & smooth symmetric reverse exit (< 0.85, never disappears instantly!)
-    if (phaseRef.current !== "entering" && p >= 0.89) {
+    // Start text animation ONLY AFTER the white panel is fully in its desired 50% place (p >= 0.895)
+    // and play symmetric reverse exit cleanly when scrolling back up (p < 0.875)
+    if (phaseRef.current !== "entering" && p >= 0.895) {
       phaseRef.current = "entering";
       setTextPhase("entering");
-    } else if (phaseRef.current === "entering" && p < 0.85) {
+    } else if (phaseRef.current === "entering" && p < 0.875) {
       phaseRef.current = "exiting";
       setTextPhase("exiting");
     }
 
-    // Button comes in ON SCROLL at the very end, after all text has appeared
+    // CTA button enters ON SCROLL at the very end, after all text has arrived
     if (ctaRef.current) {
-      const b = smoother(0.935, 0.995, p);
+      const b = smoother(0.94, 0.995, p);
       ctaRef.current.style.opacity = b.toFixed(3);
       ctaRef.current.style.transform = `translate3d(0, ${((1 - b) * 18).toFixed(2)}px, 0)`;
       ctaRef.current.style.pointerEvents = b > 0.5 ? "auto" : "none";
@@ -86,17 +78,13 @@ export default function Home() {
   let wordCounter = 0;
 
   return (
-    <div className="relative h-[860vh] w-full bg-[#f5f5f7] text-[#1d1d1f]">
+    <div className="relative h-[920vh] w-full bg-[#f5f5f7] text-[#1d1d1f]">
       <div className="sticky top-0 h-dvh w-full overflow-hidden">
         <CanvasHero onScrollProgress={handleScrollProgress} />
 
-        {/* Minimal floating glass header */}
-        <header
-          ref={headerRef}
-          style={{ willChange: "opacity, transform" }}
-          className="pointer-events-none fixed inset-x-4 top-5 z-30 mx-auto max-w-6xl sm:inset-x-8"
-        >
-          <div className="pointer-events-auto flex h-14 items-center justify-between rounded-full border border-black/10 bg-white/55 px-5 backdrop-blur-md">
+        {/* Minimal floating glass header (stays cleanly visible at top like premotio.com) */}
+        <header className="pointer-events-none fixed inset-x-4 top-5 z-30 mx-auto max-w-6xl sm:inset-x-8">
+          <div className="pointer-events-auto flex h-14 items-center justify-between rounded-full border border-black/10 bg-white/60 px-5 backdrop-blur-md">
             <a
               href="#"
               className="text-sm font-bold tracking-[0.18em] uppercase"
@@ -129,7 +117,7 @@ export default function Home() {
           </div>
         </header>
 
-        {/* Right-side expanding #f5f5f7 split panel carrying the editorial text inside */}
+        {/* Slowly expanding right-side #f5f5f7 split panel carrying the editorial text */}
         <div
           ref={panelRef}
           style={{
@@ -151,7 +139,7 @@ export default function Home() {
                     const idx = wordCounter++;
                     const delay =
                       textPhase === "entering"
-                        ? `${idx * 75}ms`
+                        ? `${idx * 80}ms`
                         : textPhase === "exiting"
                           ? `${(TOTAL_WORDS - 1 - idx) * 55}ms`
                           : "0ms";
@@ -178,7 +166,7 @@ export default function Home() {
             <div className="mt-7 grid grid-cols-1 gap-5 text-[14px] leading-relaxed text-[#1d1d1f]/75 sm:grid-cols-2">
               <p
                 style={{
-                  transitionDelay: textPhase === "entering" ? "380ms" : "40ms",
+                  transitionDelay: textPhase === "entering" ? "400ms" : "40ms",
                 }}
                 className={`editorial-subcopy ${
                   textPhase === "entering" ? "is-visible" : ""
@@ -189,7 +177,7 @@ export default function Home() {
               </p>
               <p
                 style={{
-                  transitionDelay: textPhase === "entering" ? "480ms" : "0ms",
+                  transitionDelay: textPhase === "entering" ? "500ms" : "0ms",
                 }}
                 className={`editorial-subcopy sm:mt-7 ${
                   textPhase === "entering" ? "is-visible" : ""
