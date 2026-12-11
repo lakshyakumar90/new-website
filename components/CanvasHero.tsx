@@ -1495,6 +1495,8 @@ type ChoreoCard = {
   col: number;
   row: number;
   gatherStart: number;
+  dynamicGatherStart: number;
+  pairedPose: Pose | null;
   peelStart: number;
   aero: AeroState | null;
   smooth: PaperSmooth | null;
@@ -1520,7 +1522,10 @@ type RenderCard = {
 export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const progressCbRef = useRef(onScrollProgress);
-  progressCbRef.current = onScrollProgress;
+
+  useEffect(() => {
+    progressCbRef.current = onScrollProgress;
+  }, [onScrollProgress]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -1804,21 +1809,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
     let scrollVel = 0;
     let choreoTime = 0;
     let frozenPortalPoses: Pose[] | null = null;
-
-    const capturePortalSnapshot = () => {
-      if (frozenPortalPoses) return;
-      const snap = sheets.map((s) => poseOf(s, 0));
-      // Sort snapshot by azimuth around center so each card gathers into its nearest cylinder slot with zero crossing!
-      snap.sort((a, b) => Math.atan2(a.x, -a.y) - Math.atan2(b.x, -b.y));
-      frozenPortalPoses = snap;
-    };
-
-    const onScroll = () => {
-      targetScrollP = getScrollProgress();
-      if (targetScrollP > 0.001) {
-        capturePortalSnapshot();
-      }
-    };
+    let wasScrolledAway = false;
 
     const buildChoreoCards = (): ChoreoCard[] => {
       const cols = vw < 700 ? 4 : 6;
@@ -1828,7 +1819,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       for (let i = 0; i < count; i++) {
         const col = i % cols;
         const row = Math.floor(i / cols);
-        const gatherOrder = ((i * 7) % count) / Math.max(count - 1, 1);
+        const gatherOrder = i / Math.max(count - 1, 1);
         const peelOrder = i / Math.max(count - 1, 1);
         const picture = (row * 3 + col) % KINDS.length;
         list.push({
@@ -1836,8 +1827,9 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           picture,
           col,
           row,
-          // Unhurried cylinder formation (0.03 -> 0.45) and smooth sequential peel (0.48 -> 0.86)
           gatherStart: 0.03 + gatherOrder * 0.20,
+          dynamicGatherStart: 0.03 + gatherOrder * 0.20,
+          pairedPose: null,
           peelStart: 0.46 + peelOrder * 0.23,
           aero: null,
           smooth: null,
@@ -1848,11 +1840,153 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
     };
     let choreoCards = buildChoreoCards();
 
+    const capturePortalSnapshot = () => {
+      if (frozenPortalPoses) return;
+      wasScrolledAway = true;
+      const snap = sheets.map((s) => poseOf(s, 0));
+      const count = choreoCards.length;
+
+      // Reset slot assignments
+      for (const c of choreoCards) {
+        c.pairedPose = null;
+        c.dynamicGatherStart = c.gatherStart;
+      }
+
+      // Compute initial cylinder target positions at p = 0.28 for proximity + hemisphere pairing
+      const cylRInit = clamp(Math.min(vw, vh) * 0.29, 145, 330);
+      const cylSpinInit = 0.28 * Math.PI * 1.12;
+      const cylPitchInit = quatFromEulerXYZ(0.28, 0, 0);
+
+      const slots = choreoCards.map((_, i) => {
+        const angle = -(i / count) * Math.PI * 2 + cylSpinInit + Math.PI * 0.12;
+        const rawCyl: Vec3 = [
+          cylRInit * Math.sin(angle),
+          Math.sin(angle * 2) * 3.5,
+          cylRInit * Math.cos(angle),
+        ];
+        const rotCyl = rotateByQuat(cylPitchInit, rawCyl);
+        const pos: Vec3 = [rotCyl[0], rotCyl[1] - vh * 0.02, rotCyl[2] - 180];
+        return {
+          slotIdx: i,
+          angle,
+          isFront: Math.cos(angle) > 0,
+          pos,
+          az: Math.atan2(pos[0], -pos[1]),
+          taken: false,
+        };
+      });
+
+      // Compute world position, radial distance, and depth for every live portal card
+      const liveCards = snap.map((pose) => {
+        const pWorld: Vec3 = [
+          pose.x / pose.m,
+          -pose.y / pose.m,
+          FOCAL_V - FOCAL_V / pose.m,
+        ];
+        const radial = Math.hypot(pose.x, pose.y);
+        return {
+          pose,
+          pWorld,
+          radial,
+          depth: pose.depth,
+          az: Math.atan2(pWorld[0], -pWorld[1]),
+        };
+      });
+
+      // Sort from nearest foreground (depth descending) to farthest / deepest (depth ascending)
+      liveCards.sort((a, b) => b.depth - a.depth);
+
+      let minDepth = Infinity;
+      let maxDepth = -Infinity;
+      let minRad = Infinity;
+      let maxRad = -Infinity;
+      for (const lc of liveCards) {
+        if (lc.depth < minDepth) minDepth = lc.depth;
+        if (lc.depth > maxDepth) maxDepth = lc.depth;
+        if (lc.radial < minRad) minRad = lc.radial;
+        if (lc.radial > maxRad) maxRad = lc.radial;
+      }
+
+      const pickClosestSlot = (
+        lc: (typeof liveCards)[number],
+        preferFront: boolean,
+      ) => {
+        let bestIdx = -1;
+        let bestCost = Infinity;
+        for (let s = 0; s < slots.length; s++) {
+          const sl = slots[s];
+          if (sl.taken) continue;
+          if (preferFront && !sl.isFront) continue;
+          if (!preferFront && sl.isFront) continue;
+          const dist3d = Math.hypot(
+            lc.pWorld[0] - sl.pos[0],
+            lc.pWorld[1] - sl.pos[1],
+            lc.pWorld[2] - sl.pos[2],
+          );
+          const angDelta = Math.abs(wrapPi(lc.az - sl.az));
+          const cost = dist3d + angDelta * 140;
+          if (cost < bestCost) {
+            bestCost = cost;
+            bestIdx = s;
+          }
+        }
+        return bestIdx;
+      };
+
+      // Pair nearest foreground cards to closest available front-facing slots first,
+      // then farther/deeper cards to closest available back-hemisphere slots
+      for (const lc of liveCards) {
+        let chosen = pickClosestSlot(lc, true);
+        if (chosen === -1) {
+          chosen = pickClosestSlot(lc, false);
+        }
+        if (chosen === -1) break;
+        slots[chosen].taken = true;
+        const card = choreoCards[chosen];
+        card.pairedPose = lc.pose;
+
+        // Normalize distance/depth into farNorm in [0, 1] (1 = farthest/deepest/outer, 0 = nearest foreground)
+        const depthFar =
+          maxDepth > minDepth ? (maxDepth - lc.depth) / (maxDepth - minDepth) : 0.5;
+        const radFar =
+          maxRad > minRad ? (lc.radial - minRad) / (maxRad - minRad) : 0.5;
+        const farNorm = clamp(depthFar * 0.65 + radFar * 0.35, 0, 1);
+
+        // Far/deep/outer cards lead (0.015 -> 0.095); mid & nearest foreground cards follow (0.085 -> 0.21)
+        if (farNorm >= 0.5) {
+          card.dynamicGatherStart = lerp(0.015, 0.095, (1 - farNorm) * 2);
+        } else {
+          card.dynamicGatherStart = lerp(0.085, 0.21, (0.5 - farNorm) * 2);
+        }
+      }
+
+      // Any remaining unpaired slots are strictly back-hemisphere; stagger them smoothly across 0.08..0.24
+      const unpairedSlots = slots.filter((s) => !s.taken);
+      const uCount = unpairedSlots.length;
+      for (let u = 0; u < uCount; u++) {
+        const card = choreoCards[unpairedSlots[u].slotIdx];
+        card.dynamicGatherStart = lerp(
+          0.08,
+          0.24,
+          uCount > 1 ? u / (uCount - 1) : 0.5,
+        );
+      }
+
+      frozenPortalPoses = snap;
+    };
+
+    const onScroll = () => {
+      targetScrollP = getScrollProgress();
+      if (targetScrollP > 0.002) {
+        capturePortalSnapshot();
+      }
+    };
+
     const buildRenderCards = (dt: number, p: number): RenderCard[] => {
       const cardSize = 325 * frameScale(frame);
 
       // Pure portal fountain at top of page (runs live only when scrolled to top!)
-      if (p <= 0.0015 && !frozenPortalPoses) {
+      if (p <= 0.006 && !frozenPortalPoses) {
         const portalPoses = sheets.map((s) => poseOf(s, reduced ? 0 : dt));
         const out: RenderCard[] = portalPoses.map((pose) => ({
           picture: pose.picture,
@@ -1886,17 +2020,19 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
 
       // Scrolled: use immutable frozen snapshot so live fountain never clashes or shifts indices!
       if (!frozenPortalPoses) capturePortalSnapshot();
-      const portalPoses = frozenPortalPoses ?? [];
       const count = choreoCards.length;
       const cols = vw < 700 ? 4 : 6;
       const rows = Math.ceil(count / cols);
       const sc = frameScale(frame);
 
-      // Stage 1 & 2: Elevated 3D Circular Rolodex Cylinder — generous readable cards, expanding & drifting left on peel
+      // Stage 1 & 2: Elevated 3D Circular Rolodex Cylinder — smoothly opening on gather, expanding & drifting left on peel
+      const gatherOpen = lerp(0.90, 1.0, smootherstep(0.02, 0.30, p));
       const cylExpand = smootherstep(0.42, 0.68, p);
       const peelShift = smootherstep(0.48, 0.82, p);
       const cylR =
-        clamp(Math.min(vw, vh) * 0.29, 145, 330) * lerp(1.0, 1.22, cylExpand);
+        clamp(Math.min(vw, vh) * 0.29, 145, 330) *
+        gatherOpen *
+        lerp(1.0, 1.22, cylExpand);
       const cylSpin = p * Math.PI * 1.12 + choreoTime * 0.05;
       const cylPitch = quatFromEulerXYZ(0.28, 0, 0);
       const cylScale = vw < 700 ? 0.64 : 0.78;
@@ -1918,7 +2054,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
 
       for (let i = 0; i < count; i++) {
         const card = choreoCards[i];
-        const paired = i < portalPoses.length ? portalPoses[i] : null;
+        const paired = card.pairedPose;
         // Keep card artwork 100% consistent across portal -> cylinder -> ribbon -> grid (zero mid-spin swap!)
         const picture = paired ? paired.picture : card.picture;
 
@@ -1969,9 +2105,9 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         card.hoverLift += (hoverTarget - card.hoverLift) * hoverAlpha;
         if (card.hoverLift > 0.001) {
           gridPos = [
-            gridPos[0] + gridNormal[0] * card.hoverLift * 30,
-            gridPos[1] + gridNormal[1] * card.hoverLift * 30,
-            gridPos[2] + gridNormal[2] * card.hoverLift * 30,
+            gridPos[0] + gridNormal[0] * card.hoverLift * 22,
+            gridPos[1] + gridNormal[1] * card.hoverLift * 22,
+            gridPos[2] + gridNormal[2] * card.hoverLift * 22,
           ];
         }
 
@@ -2008,7 +2144,11 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         }
 
         // 4) Portal <-> Cylinder Gather (Stage 0 <-> Stage 1)
-        const uGather = smootherstep(card.gatherStart, card.gatherStart + 0.25, p);
+        const uGather = smootherstep(
+          card.dynamicGatherStart,
+          card.dynamicGatherStart + 0.25,
+          p,
+        );
         const gatherArc = Math.sin(Math.PI * uGather);
 
         let finalPos: Vec3 = choreoPos;
@@ -2025,9 +2165,19 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
               -paired.y / paired.m,
               FOCAL_V - FOCAL_V / paired.m,
             ];
-            const midX = lerp(pWorld[0], choreoPos[0], 0.5);
-            const midY = lerp(pWorld[1], choreoPos[1], 0.5) + 35 * gatherArc;
-            const midZ = lerp(pWorld[2], choreoPos[2], 0.5) + 55 * gatherArc;
+            // Outward orbital arc around cylinder perimeter so cards never cut through the center
+            const mx = lerp(pWorld[0], choreoPos[0], 0.5);
+            const my = lerp(pWorld[1], choreoPos[1], 0.5);
+            const mz = lerp(pWorld[2], choreoPos[2], 0.5);
+            const dx = mx - cylCenterX;
+            const dz = mz - -180;
+            const rLen = Math.hypot(dx, dz);
+            const rx = rLen > 1e-3 ? dx / rLen : Math.sin(angle);
+            const rz = rLen > 1e-3 ? dz / rLen : Math.cos(angle);
+            const orbitOut = cylR * 0.22 * gatherArc;
+            const midX = mx + rx * orbitOut;
+            const midY = my + 12 * gatherArc;
+            const midZ = mz + rz * orbitOut;
             const om = 1 - uGather;
             finalPos = [
               om * om * pWorld[0] + 2 * om * uGather * midX + uGather * uGather * choreoPos[0],
@@ -2049,10 +2199,11 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
             }
           } else {
             if (uGather <= 0.04) continue;
+            // Unpaired back-hemisphere fill cards emerge cleanly from deeper behind the portal
             const origin: Vec3 = [
-              cylR * 0.32 * Math.sin(angle),
-              0,
-              -420,
+              cylCenterX + cylR * 0.55 * Math.sin(angle),
+              -vh * 0.04,
+              -520,
             ];
             finalPos = [
               lerp(origin[0], choreoPos[0], uGather),
@@ -2060,17 +2211,21 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
               lerp(origin[2], choreoPos[2], uGather),
             ];
             finalQ = choreoQ;
-            finalScale = lerp(0.26, choreoScale, uGather);
-            finalAlpha = smootherstep(0.06, 0.65, uGather);
+            finalScale = lerp(0.45, choreoScale, uGather);
+            finalAlpha = smootherstep(0.05, 0.55, uGather);
           }
         }
 
         // Pure velocity-driven critically damped aero spring physics (flexes in motion, settles flat & crisp at rest)
         card.aero = stepAero(card.aero, finalPos, finalQ, dt);
         const aeroBlend = paired ? smootherstep(0.0, 0.25, uGather) : 1;
-        const targetBend = paired
+        let targetBend = paired
           ? lerp(paired.bend, card.aero.bend, aeroBlend)
           : card.aero.bend;
+        // Clamp gather bend to <= 0.28 so cards never curl into neighbors while slotting into the cylinder
+        if (uGather < 0.9999) {
+          targetBend = clamp(targetBend, -0.28, 0.28);
+        }
         const targetFlutter = paired
           ? lerp(paired.flutter, card.aero.flutter, aeroBlend)
           : card.aero.flutter;
@@ -2592,12 +2747,15 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
             }
           }
 
-          // Deliberate, silky inertial scroll damping (smooth & unhurried both down and up)
+          // Adaptive inertial scroll damping: snappy return-to-top, smooth & unhurried elsewhere
           const prevScroll = smoothScrollP;
           if (dt > 0) {
-            const sAlpha = 1 - Math.exp(-dt * 4.2);
+            const dampRate = targetScrollP <= 0.003 ? 12.0 : 4.8;
+            const sAlpha = 1 - Math.exp(-dt * dampRate);
             smoothScrollP += (targetScrollP - smoothScrollP) * sAlpha;
-            if (Math.abs(targetScrollP - smoothScrollP) < 1e-4) {
+            if (targetScrollP <= 0.002 && smoothScrollP < 0.006) {
+              smoothScrollP = 0;
+            } else if (Math.abs(targetScrollP - smoothScrollP) < 1e-4) {
               smoothScrollP = targetScrollP;
             }
             const rawVel = (smoothScrollP - prevScroll) / dt;
@@ -2608,14 +2766,29 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           progressCbRef.current?.(smoothScrollP);
 
           if (!reduced) {
-            const atTop = targetScrollP <= 0.001 && smoothScrollP <= 0.0015;
-            if (atTop) {
-              // Back at top: release snapshot, reset choreo aero state, and resume center-portal fountain
-              if (frozenPortalPoses) {
-                frozenPortalPoses = null;
-                for (const c of choreoCards) {
-                  c.aero = null;
-                  c.smooth = null;
+            const returningToTop = targetScrollP <= 0.003 && smoothScrollP <= 0.045;
+            const settledAtTop = targetScrollP <= 0.002 && smoothScrollP <= 0.006;
+            if (settledAtTop && frozenPortalPoses) {
+              frozenPortalPoses = null;
+              for (const c of choreoCards) {
+                c.pairedPose = null;
+                c.aero = null;
+                c.smooth = null;
+              }
+            }
+            if (returningToTop) {
+              // Immediately resume center-portal fountain & prime inner tube emitter with zero dead pause
+              if (wasScrolledAway) {
+                wasScrolledAway = false;
+                nextSpawnAt = Math.min(nextSpawnAt, simTime);
+                const inTube = sheets.filter(
+                  (s) => simTime - s.born < s.rail.freeAt,
+                ).length;
+                if (inTube < 2) {
+                  const seedAges = [0.15, 0.55];
+                  for (let k = inTube; k < 2; k++) {
+                    sheets.push(spawnSheet(nextId++, simTime - seedAges[k]));
+                  }
                 }
               }
               stepSimulation(dt * 0.68, pointer);
@@ -2637,7 +2810,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           gl.enable(gl.BLEND);
           gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
-          const useDepth = smoothScrollP > 0.06;
+          const useDepth = smoothScrollP > 0.005 || frozenPortalPoses !== null;
           if (useDepth) {
             gl.enable(gl.DEPTH_TEST);
             gl.depthFunc(gl.LEQUAL);

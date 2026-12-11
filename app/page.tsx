@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import CanvasHero from "@/components/CanvasHero";
 
 const HEADLINE_LINES = [
@@ -9,6 +9,7 @@ const HEADLINE_LINES = [
   ["part"],
 ];
 const TOTAL_WORDS = HEADLINE_LINES.reduce((acc, l) => acc + l.length, 0);
+const NAV_LINKS = ["Work", "Studio", "Contact"] as const;
 
 type RevealPhase = "idle" | "entering" | "exiting";
 
@@ -41,11 +42,66 @@ function ArrowRightIcon({ className }: { className?: string }) {
   );
 }
 
+function RollNavLink({ label, href }: { label: string; href: string }) {
+  return (
+    <a href={href} className="app-link--roll" aria-label={label}>
+      {Array.from(label).map((ch, idx) => {
+        const display = ch === " " ? "\u00A0" : ch;
+        const delay = `${idx * 20}ms`;
+        return (
+          <span key={idx} className="app-link__char" aria-hidden="true">
+            <span
+              className="app-link__char-top"
+              style={{ transitionDelay: delay }}
+            >
+              {display}
+            </span>
+            <span
+              className="app-link__char-bot"
+              style={{ transitionDelay: delay }}
+            >
+              {display}
+            </span>
+          </span>
+        );
+      })}
+    </a>
+  );
+}
+
 export default function Home() {
   const [textPhase, setTextPhase] = useState<RevealPhase>("idle");
+  const [headerHidden, setHeaderHidden] = useState(false);
   const phaseRef = useRef<RevealPhase>("idle");
+  const headerHiddenRef = useRef(false);
+  const lastScrollYRef = useRef(0);
   const panelRef = useRef<HTMLDivElement>(null);
   const ctaRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    lastScrollYRef.current = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      const dy = y - lastScrollYRef.current;
+      lastScrollYRef.current = y;
+      if (y <= 40) {
+        if (headerHiddenRef.current) {
+          headerHiddenRef.current = false;
+          setHeaderHidden(false);
+        }
+        return;
+      }
+      if (dy > 6 && !headerHiddenRef.current) {
+        headerHiddenRef.current = true;
+        setHeaderHidden(true);
+      } else if (dy < -6 && headerHiddenRef.current) {
+        headerHiddenRef.current = false;
+        setHeaderHidden(false);
+      }
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   const handleScrollProgress = useCallback((p: number) => {
     // Slow, deliberate white #f5f5f7 right-side panel arrival (0.72 -> 0.89)
@@ -82,9 +138,15 @@ export default function Home() {
       <div className="sticky top-0 h-dvh w-full overflow-hidden">
         <CanvasHero onScrollProgress={handleScrollProgress} />
 
-        {/* Minimal floating glass header (stays cleanly visible at top like premotio.com) */}
-        <header className="pointer-events-none fixed inset-x-4 top-5 z-30 mx-auto max-w-6xl sm:inset-x-8">
-          <div className="pointer-events-auto flex h-14 items-center justify-between rounded-full border border-black/10 bg-white/60 px-5 backdrop-blur-md">
+        {/* Frosted pill header — auto-hides on scroll down, reveals on scroll up */}
+        <header
+          className={`pointer-events-none fixed inset-x-4 top-5 z-30 mx-auto max-w-6xl transition-all duration-300 ease-out sm:inset-x-8 ${
+            headerHidden
+              ? "-translate-y-[140%] opacity-0"
+              : "translate-y-0 opacity-100"
+          }`}
+        >
+          <div className="pointer-events-auto flex h-[50px] items-center justify-between rounded-full border border-[#1d1d1f]/10 bg-white/50 px-5 backdrop-blur-[9px]">
             <a
               href="#"
               className="text-sm font-bold tracking-[0.18em] uppercase"
@@ -92,24 +154,9 @@ export default function Home() {
               Newww<span className="text-[#d81f26]">.</span>
             </a>
             <nav className="hidden items-center gap-7 text-[13px] font-medium tracking-wide sm:flex">
-              <a
-                href="#"
-                className="opacity-70 transition-opacity hover:opacity-100"
-              >
-                Work
-              </a>
-              <a
-                href="#"
-                className="opacity-70 transition-opacity hover:opacity-100"
-              >
-                Studio
-              </a>
-              <a
-                href="#"
-                className="opacity-70 transition-opacity hover:opacity-100"
-              >
-                Contact
-              </a>
+              {NAV_LINKS.map((label) => (
+                <RollNavLink key={label} label={label} href="#" />
+              ))}
             </nav>
             <span className="text-[11px] font-medium tracking-[0.22em] uppercase opacity-50">
               Canvas — 001
@@ -129,7 +176,7 @@ export default function Home() {
           className="fixed inset-y-0 right-0 z-20 flex w-full items-end bg-[#f5f5f7]/95 px-6 pb-12 backdrop-blur-sm md:w-[50.5%] md:items-center md:bg-[#f5f5f7] md:px-14 md:pb-0 md:backdrop-blur-none lg:px-20 xl:px-24"
         >
           <div className="w-full max-w-lg">
-            <h1 className="text-[clamp(2.75rem,5.8vw,5.25rem)] leading-[0.98] font-medium tracking-[-0.04em] text-[#1d1d1f]">
+            <h1 className="text-[clamp(2.75rem,5.8vw,5.25rem)] leading-[0.9] font-medium tracking-[-0.015em] text-[#1d1d1f]">
               {HEADLINE_LINES.map((line, lIdx) => (
                 <span
                   key={lIdx}
