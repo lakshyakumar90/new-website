@@ -51,26 +51,23 @@ export default function Home() {
     }
   }, []);
 
-  // White panel glides smoothly in from the right (0.76 -> 0.90), fully reversible on scroll-up
-  const panelP = smootherstep(0.76, 0.9, scrollP);
-  // Editorial text reveals only once the white panel is seated in place (0.89 -> 0.94), reversing cleanly on scroll-up
-  const textVisible = scrollP >= 0.895;
-  // CTA button enters on final scroll (0.94 -> 0.99)
-  const ctaP = smootherstep(0.94, 0.99, scrollP);
+  // Editorial typography floats transparently over the unified #f5f5f7 canvas once cards clear the right half
+  const panelP = smootherstep(0.8, 0.92, scrollP);
+  const textVisible = scrollP >= 0.85;
+  const ctaP = smootherstep(0.91, 0.98, scrollP);
 
   return (
     <main className="relative h-[720vh] w-full bg-[#f5f5f7] text-[#1d1d1f]">
       <div className="sticky top-0 h-dvh w-full overflow-hidden">
         <CanvasHero onScrollProgress={handleScrollProgress} />
 
-        {/* Seamless right-side editorial panel matching the exact canvas #f5f5f7 background */}
+        {/* Seamless transparent right-side editorial overlay over the unified #f5f5f7 canvas */}
         <aside
           aria-hidden={panelP < 0.02}
-          className="pointer-events-none absolute inset-y-0 right-0 z-20 flex w-full flex-col justify-center bg-[#f5f5f7] px-8 py-20 sm:px-14 md:w-[48%] lg:px-20"
+          className="pointer-events-none absolute inset-y-0 right-0 z-20 flex w-full flex-col justify-center bg-[#f5f5f7]/95 px-8 py-20 sm:px-14 md:w-[48%] md:bg-transparent lg:px-20"
           style={{
-            transform: `translate3d(${(1 - panelP) * 100}%, 0, 0)`,
-            opacity: smootherstep(0, 0.18, panelP),
-            pointerEvents: panelP > 0.85 ? "auto" : "none",
+            opacity: smootherstep(0, 0.35, panelP),
+            pointerEvents: panelP > 0.8 ? "auto" : "none",
           }}
         >
           <div className="mx-auto w-full max-w-lg">
