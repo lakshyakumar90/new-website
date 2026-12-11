@@ -759,8 +759,10 @@ function pointerForce(
   const falloff = (1 - (dist / radius) ** 2) ** 2;
   const speed = Math.hypot(ptr.vx, ptr.vy);
   const clampedSpeed = Math.min(speed, PUSH_MAX_SPEED);
-  const nx = dist > 0.001 ? dx / dist : speed > 0 ? ptr.vx / speed : 0;
-  const ny = dist > 0.001 ? dy / dist : speed > 0 ? ptr.vy / speed : 0;
+  // Soft core radius (18px) prevents sudden +/- sign flips when cursor rests near card center
+  const safeDist = Math.hypot(dx, dy, 18);
+  const nx = dx / safeDist;
+  const ny = dy / safeDist;
   const drag = speed > 0 ? (clampedSpeed / speed) * PUSH_DRAG : 0;
   return {
     fx: falloff * (nx * (PUSH_BASE + PUSH_VEL * clampedSpeed) + ptr.vx * drag),
@@ -1513,8 +1515,13 @@ type FrozenCard = {
   turn: { x: Spring1D; y: Spring1D; z: Spring1D };
   thrown: number;
   curl: number;
-  // Latest rendered 3D pose for accurate pointer hit-testing
+  // Monotonically integrated wave phase & liquid paper smoother (prevents phase-jump stutter)
+  wavePhase: number;
+  smooth: PaperSmooth | null;
+  // Un-offset base screen position & offset mask so every 120Hz substep uses live spring coords
+  lastBaseScreen: Vec2;
   lastScreen: Vec2;
+  lastOffsetMask: number;
   lastGather: number;
 };
 
@@ -1828,7 +1835,6 @@ export default function CanvasHero() {
     let targetScrollP = getScrollProgress();
     let smoothScrollP = targetScrollP;
     let frozenCards: FrozenCard[] | null = null;
-    let hoverClock = 0;
 
     const capturePortalSnapshot = () => {
       // Snapshot every live portal card with its exact pose & live spring physics
@@ -1924,7 +1930,16 @@ export default function CanvasHero() {
           },
           thrown: e.s.thrown,
           curl: e.s.curl,
+          wavePhase: e.p.phase,
+          smooth: {
+            bend: e.p.bend,
+            flutter: e.p.flutter,
+            axis: e.p.axis,
+            phase: e.p.phase,
+          },
+          lastBaseScreen: [frame.width / 2 + e.baseX, frame.height / 2 + e.baseY],
           lastScreen: [frame.width / 2 + e.p.x, frame.height / 2 + e.p.y],
+          lastOffsetMask: 1,
           lastGather: 0,
         });
       }
@@ -1974,7 +1989,11 @@ export default function CanvasHero() {
           },
           thrown: 0,
           curl: Math.PI / 2,
+          wavePhase: fillIdx * 1.35,
+          smooth: null,
+          lastBaseScreen: [frame.width / 2 + farX, frame.height / 2 + farY],
           lastScreen: [frame.width / 2 + farX, frame.height / 2 + farY],
+          lastOffsetMask: 1,
           lastGather: 0,
         });
         fillIdx++;
@@ -1992,7 +2011,11 @@ export default function CanvasHero() {
       const feltBlend = 1 - Math.exp(-dt * 8);
 
       for (const c of frozenCards) {
-        const screenPos = { x: c.lastScreen[0], y: c.lastScreen[1] };
+        // Compute live substep screen position (zero 1-frame feedback lag!)
+        const screenPos = {
+          x: c.lastBaseScreen[0] + c.offset.x.x * c.lastOffsetMask,
+          y: c.lastBaseScreen[1] + c.offset.y.x * c.lastOffsetMask,
+        };
         const f = pointerForce(screenPos, radius, ptr);
         // Full 1.0x portal push when frozen before gather; fades cleanly to 0 in cylinder so ring stays rock-solid
         const hoverScale = (1 - c.lastGather) * (1 - c.lastGather);
@@ -2050,12 +2073,14 @@ export default function CanvasHero() {
           TURN_OMEGA,
           TURN_ZETA,
         );
+        c.wavePhase += dt * (0.9 + 4.2 * c.thrown);
       }
     };
 
     const buildFrozenDrawCards = (
       pScroll: number,
       cardSize: number,
+      dt: number,
     ): DrawCard[] => {
       if (!frozenCards) return [];
       const cylR = clamp(Math.min(vw, vh) * 0.275, 145, 290);
@@ -2109,7 +2134,12 @@ export default function CanvasHero() {
           basePos[2],
         ];
 
-        // Update screen coordinate for next frame's pointer hit-testing
+        // Store un-offset base screen coords + mask for lag-free 120Hz substeps
+        c.lastBaseScreen = [
+          frame.width / 2 + basePos[0] * mCur,
+          frame.height / 2 - basePos[1] * mCur,
+        ];
+        c.lastOffsetMask = offsetMask;
         c.lastScreen = [
           frame.width / 2 + worldAt[0] * mCur,
           frame.height / 2 - worldAt[1] * mCur,
@@ -2138,6 +2168,26 @@ export default function CanvasHero() {
           CARD_ASPECT,
           1,
         );
+        const targetAxis = lerp(c.curl, Math.PI / 2, uGather * 0.7);
+        const targetPhase = c.wavePhase;
+
+        if (!c.smooth || dt <= 0) {
+          c.smooth = {
+            bend: clampedBend,
+            flutter: clampedFlutter,
+            axis: targetAxis,
+            phase: targetPhase,
+          };
+        } else {
+          const alphaP = 1 - Math.exp(-Math.min(dt, 0.1) / PAPER_FOLLOW_TAU);
+          c.smooth = {
+            bend: c.smooth.bend + (clampedBend - c.smooth.bend) * alphaP,
+            flutter:
+              c.smooth.flutter + (clampedFlutter - c.smooth.flutter) * alphaP,
+            axis: c.smooth.axis + wrapHalfPi(targetAxis - c.smooth.axis) * alphaP,
+            phase: targetPhase,
+          };
+        }
 
         const size = cardSize * lerp(1.0, cylScale, uGather);
         const corner = 0.036 * smootherstep(0.1, 0.65, uGather);
@@ -2151,10 +2201,10 @@ export default function CanvasHero() {
           picture: c.picture,
           worldAt,
           q,
-          bend: clampedBend,
-          axis: lerp(c.curl, Math.PI / 2, uGather * 0.7),
-          flutter: clampedFlutter,
-          phase: c.basePhase + hoverClock * (0.4 + 4.5 * c.thrown),
+          bend: c.smooth.bend,
+          axis: c.smooth.axis,
+          flutter: c.smooth.flutter,
+          phase: c.smooth.phase,
           size,
           corner,
           alpha,
@@ -2718,13 +2768,12 @@ export default function CanvasHero() {
             // Scrolled even a tiny bit: freeze center portal immediately, keep hover physics 100% live!
             if (!frozenCards) capturePortalSnapshot();
             if (!reduced && dt > 0) {
-              hoverClock += dt;
               const clampedDt = clamp(dt, 0, MAX_DT);
               for (let rem = clampedDt; rem > 1e-9; rem -= SUBSTEP) {
                 stepFrozenInteraction(pointer, Math.min(SUBSTEP, rem));
               }
             }
-            drawCards = buildFrozenDrawCards(smoothScrollP, cardSize);
+            drawCards = buildFrozenDrawCards(smoothScrollP, cardSize, reduced ? 0 : dt);
           }
 
           // ── Pass 1: Render 3D Wavy Cards into Transparent RGBA+Depth FBO ───
