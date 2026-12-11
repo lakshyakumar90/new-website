@@ -72,15 +72,15 @@ export default function Home() {
     }
   }, []);
 
-  // Right-half panel ONLY slides in AFTER every single card has settled into the diagonal grid (p >= 0.80)
-  const curtainP = smootherstep(0.8, 0.87, scrollP);
-  const line1Style = bouncyRevealStyle(scrollP, 0.86, 0.06);
-  const line2Style = bouncyRevealStyle(scrollP, 0.88, 0.06);
-  const line3Style = bouncyRevealStyle(scrollP, 0.9, 0.06);
-  const copy1Style = bouncyRevealStyle(scrollP, 0.915, 0.055);
-  const copy2Style = bouncyRevealStyle(scrollP, 0.93, 0.055);
-  const ctaStyle = bouncyRevealStyle(scrollP, 0.93, 0.055);
-  const ctaReady = scrollP > 0.955;
+  // Right-half panel enters ONLY after every card is 100% settled (cards settle by 0.74; panel slides in 0.81 -> 0.88)
+  const curtainP = smootherstep(0.81, 0.88, scrollP);
+  const line1Style = bouncyRevealStyle(scrollP, 0.87, 0.055);
+  const line2Style = bouncyRevealStyle(scrollP, 0.89, 0.055);
+  const line3Style = bouncyRevealStyle(scrollP, 0.91, 0.055);
+  const copy1Style = bouncyRevealStyle(scrollP, 0.925, 0.05);
+  const copy2Style = bouncyRevealStyle(scrollP, 0.935, 0.05);
+  const ctaStyle = bouncyRevealStyle(scrollP, 0.945, 0.05);
+  const ctaReady = scrollP > 0.96;
 
   return (
     <main className="relative h-[720vh] w-full bg-[#f5f5f7] text-[#1d1d1f]">
