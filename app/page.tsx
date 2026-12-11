@@ -174,6 +174,11 @@ export default function Home() {
           }}
           className="fixed inset-y-0 right-0 z-20 flex w-full items-end bg-[#f5f5f7]/95 px-6 pb-12 backdrop-blur-sm md:w-[50.5%] md:items-center md:bg-[#f5f5f7] md:px-14 md:pb-0 md:backdrop-blur-none lg:px-20 xl:px-24"
         >
+          {/* Soft 44px left-edge feather so diagonal grid cards tuck smoothly behind the panel */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 -left-[44px] hidden w-[44px] bg-gradient-to-r from-transparent to-[#f5f5f7] md:block"
+          />
           <div className="w-full max-w-lg">
             <h1 className="text-[clamp(2.75rem,5.8vw,5.25rem)] leading-[0.9] font-medium tracking-[-0.015em] text-[#1d1d1f]">
               {HEADLINE_LINES.map((line, lIdx) => (
