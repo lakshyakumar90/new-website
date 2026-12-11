@@ -1253,6 +1253,7 @@ uniform vec2 uRing;      // (R * dpr, a * dpr)
 uniform float uPixel;    // dpr
 uniform vec3 uPaper;
 uniform vec3 uScrollModes; // (portalWeight, ringBlurWeight, gridDofWeight)
+uniform vec3 uHover;       // (pointerX * dpr, (vh - pointerY) * dpr, hoverStrength)
 
 varying vec2 vUv;
 
@@ -1323,8 +1324,15 @@ void main() {
     flow = w.xy;
     curl = w.z;
   }
+  // Always-on soft optical & chromatic blur aura around hovered cards & surroundings
+  vec2 toCursor = p - uHover.xy;
+  float cursorDist = length(toCursor);
+  vec2 hoverDir = cursorDist > 1.0 ? toCursor / cursorDist : vec2(1.0, 0.0);
+  float hoverR = 0.145 * shorter;
+  float hoverAura = uHover.z * exp(-(cursorDist * cursorDist) / (2.0 * hoverR * hoverR));
+
   float speed = length(flow);
-  vec2 seenAt = c * (1.0 - pull) - flow * (0.011 * mix(0.35, 1.0, portalW)) * uPixel;
+  vec2 seenAt = c * (1.0 - pull) - flow * 0.011 * uPixel - hoverDir * (hoverAura * 0.010 * shorter);
   float d = length(seenAt);
 
   // Dual-zone spectral smear in portal mode + subtle ring depth fringe + diagonal grid DoF
@@ -1345,10 +1353,10 @@ void main() {
   float gridReach = shorter * (0.022 * dofBack + 0.016 * dofFarLeft) * gridW;
 
   vec2 gridDir = normalize(vec2(-0.68, 0.73));
-  vec2 stretch = dir * (portalReach + ringReach) + gridDir * gridReach;
+  vec2 stretch = dir * (portalReach + ringReach) + gridDir * gridReach + hoverDir * (shorter * 0.032 * hoverAura);
   if (speed > 1.0) {
     vec2 way = flow / speed;
-    float drawn = min(speed * 0.03, (shorter / uPixel) * 0.035) * uPixel * mix(0.35, 1.0, portalW);
+    float drawn = min(speed * 0.035, (shorter / uPixel) * 0.042) * uPixel;
     stretch += (dot(way, dir) < 0.0 ? -way : way) * drawn;
   }
   float drawnOut = length(stretch);
@@ -1786,9 +1794,23 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
     let targetScrollP = getScrollProgress();
     let smoothScrollP = targetScrollP;
     let scrollVel = 0;
+    let choreoTime = 0;
+    let frozenPortalPoses: Pose[] | null = null;
+    let hoverStrength = 0;
+
+    const capturePortalSnapshot = () => {
+      if (frozenPortalPoses) return;
+      const snap = sheets.map((s) => poseOf(s, 0));
+      // Sort snapshot by azimuth around center so each card gathers into its nearest cylinder slot with zero crossing!
+      snap.sort((a, b) => Math.atan2(a.x, -a.y) - Math.atan2(b.x, -b.y));
+      frozenPortalPoses = snap;
+    };
 
     const onScroll = () => {
       targetScrollP = getScrollProgress();
+      if (targetScrollP > 0.001) {
+        capturePortalSnapshot();
+      }
     };
 
     const buildChoreoCards = (): ChoreoCard[] => {
@@ -1820,10 +1842,10 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
 
     const buildRenderCards = (dt: number, p: number): RenderCard[] => {
       const cardSize = 325 * frameScale(frame);
-      const portalPoses = sheets.map((s) => poseOf(s, reduced ? 0 : dt));
 
-      // Pure portal fountain at top of page (100% premotio default)
-      if (p <= 0.0015) {
+      // Pure portal fountain at top of page (runs live only when scrolled to top!)
+      if (p <= 0.0015 && !frozenPortalPoses) {
+        const portalPoses = sheets.map((s) => poseOf(s, reduced ? 0 : dt));
         const out: RenderCard[] = portalPoses.map((pose) => ({
           picture: pose.picture,
           worldAt: [pose.x / pose.m, -pose.y / pose.m, FOCAL_V - FOCAL_V / pose.m],
@@ -1854,6 +1876,9 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         return out;
       }
 
+      // Scrolled: use immutable frozen snapshot so live fountain never clashes or shifts indices!
+      if (!frozenPortalPoses) capturePortalSnapshot();
+      const portalPoses = frozenPortalPoses ?? [];
       const count = choreoCards.length;
       const cols = vw < 700 ? 4 : 5;
       const rows = Math.ceil(count / cols);
@@ -1863,7 +1888,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       const cylExpand = smootherstep(0.36, 0.56, p);
       const cylR =
         clamp(Math.min(vw, vh) * 0.265, 130, 295) * lerp(1.0, 1.14, cylExpand);
-      const cylSpin = p * Math.PI * 1.05 + simTime * 0.12;
+      const cylSpin = p * Math.PI * 1.05 + choreoTime * 0.12;
       const cylPitch = quatFromEulerXYZ(0.26, 0, 0);
       const cylScale = vw < 700 ? 0.58 : 0.68;
 
@@ -1889,7 +1914,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         const angle = (i / count) * Math.PI * 2 + cylSpin + Math.PI;
         const rawCyl: Vec3 = [
           cylR * Math.sin(angle),
-          Math.sin(angle * 2 + simTime * 0.65) * 3.5,
+          Math.sin(angle * 2 + choreoTime * 0.65) * 3.5,
           cylR * Math.cos(angle),
         ];
         const rotCyl = rotateByQuat(cylPitch, rawCyl);
@@ -1969,17 +1994,17 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         // Silky, expressive paper waviness across all phases (concave scoop in grid + sweeping flex in ribbon)
         const cylBend =
           clamp(scrollVel * 0.8, -0.45, 0.45) +
-          0.12 * Math.sin(angle * 2 + simTime * 1.4);
+          0.12 * Math.sin(angle * 2 + choreoTime * 1.4);
         const gridBend =
           0.26 +
-          0.16 * Math.sin(simTime * 1.25 + card.col * 0.7 + card.row * 0.5) +
+          0.16 * Math.sin(choreoTime * 1.25 + card.col * 0.7 + card.row * 0.5) +
           card.hoverLift * 0.35;
         const peelBend = arcWave * 0.92 + clamp(scrollVel * 0.3, -0.28, 0.28) * arcWave;
 
         let targetBend = lerp(cylBend, gridBend, uPeel) + peelBend;
         let targetFlutter = lerp(0.014, 0.018, uPeel) + arcWave * 0.036;
         let targetAxis = lerp(0.08, 0.22, uPeel);
-        let targetPhase = simTime * 3.2 + i * 0.65;
+        let targetPhase = choreoTime * 3.2 + i * 0.65;
 
         // 4) Portal <-> Cylinder Gather (Stage 0 <-> Stage 1)
         const uGather = smootherstep(card.gatherStart, card.gatherStart + 0.22, p);
@@ -2411,6 +2436,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           uPixel: gl.getUniformLocation(prog, "uPixel"),
           uPaper: gl.getUniformLocation(prog, "uPaper"),
           uScrollModes: gl.getUniformLocation(prog, "uScrollModes"),
+          uHover: gl.getUniformLocation(prog, "uHover"),
         });
 
         const hLoc = getOptLocs(halfOptProg);
@@ -2475,6 +2501,12 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
             (1 - smootherstep(0.56, 0.78, smoothScrollP));
           const gridW = smootherstep(0.68, 0.92, smoothScrollP);
           gl.uniform3f(loc.uScrollModes, portalW, ringW, gridW);
+          gl.uniform3f(
+            loc.uHover,
+            pointer.x * dpr,
+            (vh - pointer.y) * dpr,
+            hoverStrength,
+          );
         };
 
         renderFrame = (dt: number) => {
@@ -2558,14 +2590,22 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           }
           progressCbRef.current?.(smoothScrollP);
 
+          // Smoothly ramp hover blur aura on/off whenever cursor is over the canvas
+          const targetHover = pointer.active ? 1 : 0;
+          hoverStrength +=
+            (targetHover - hoverStrength) *
+            (1 - Math.exp(-Math.max(dt, 0.008) * (targetHover > hoverStrength ? 10 : 5)));
+
           if (!reduced) {
-            const portalFlow = 1 - smootherstep(0.02, 0.24, smoothScrollP);
-            if (portalFlow > 0.01) {
-              stepSimulation(dt * portalFlow, pointer);
-              simTime += clamp(dt * (1 - portalFlow), 0, MAX_DT);
+            const atTop = targetScrollP <= 0.001 && smoothScrollP <= 0.0015;
+            if (atTop) {
+              // Back at top: release snapshot and resume endless center-portal fountain!
+              frozenPortalPoses = null;
+              stepSimulation(dt, pointer);
             } else {
-              // Keep simTime advancing for smooth cylinder rotation & grid paper breath
-              simTime += clamp(dt, 0, MAX_DT);
+              // Scrolled away from top: freeze portal fountain completely (zero clashing/stuttering)
+              if (!frozenPortalPoses) capturePortalSnapshot();
+              choreoTime += clamp(dt, 0, MAX_DT);
             }
           }
 
