@@ -72,15 +72,15 @@ export default function Home() {
     }
   }, []);
 
-  // Seamless right-half curtain slides in from the right (0.74 -> 0.84) in the exact #f5f5f7 canvas color
-  const curtainP = smootherstep(0.74, 0.84, scrollP);
-  const line1Style = bouncyRevealStyle(scrollP, 0.81, 0.08);
-  const line2Style = bouncyRevealStyle(scrollP, 0.84, 0.08);
-  const line3Style = bouncyRevealStyle(scrollP, 0.87, 0.08);
-  const copy1Style = bouncyRevealStyle(scrollP, 0.895, 0.075);
-  const copy2Style = bouncyRevealStyle(scrollP, 0.915, 0.075);
-  const ctaStyle = bouncyRevealStyle(scrollP, 0.935, 0.065);
-  const ctaReady = scrollP > 0.95;
+  // Right-half panel ONLY slides in AFTER every single card has settled into the diagonal grid (p >= 0.80)
+  const curtainP = smootherstep(0.8, 0.87, scrollP);
+  const line1Style = bouncyRevealStyle(scrollP, 0.86, 0.06);
+  const line2Style = bouncyRevealStyle(scrollP, 0.88, 0.06);
+  const line3Style = bouncyRevealStyle(scrollP, 0.9, 0.06);
+  const copy1Style = bouncyRevealStyle(scrollP, 0.915, 0.055);
+  const copy2Style = bouncyRevealStyle(scrollP, 0.93, 0.055);
+  const ctaStyle = bouncyRevealStyle(scrollP, 0.945, 0.055);
+  const ctaReady = scrollP > 0.955;
 
   return (
     <main className="relative h-[720vh] w-full bg-[#f5f5f7] text-[#1d1d1f]">
@@ -121,7 +121,7 @@ export default function Home() {
                   Hundreds of handcrafted motion presets, built for designers.
                 </p>
               </div>
-              <div className="overflow-hidden">
+              <div className="overflow-hidden sm:mt-6">
                 <p style={copy2Style}>
                   Pick the movement. Drop it in your work. Skip the blank
                   timeline.
