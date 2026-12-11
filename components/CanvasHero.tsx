@@ -1811,6 +1811,67 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
     let frozenPortalPoses: Pose[] | null = null;
     let wasScrolledAway = false;
 
+    const LAUNCH_ANGLE = Math.PI * 0.48;
+    const PEEL_START_MIN = 0.28;
+    const PEEL_SPAN = 0.44;
+    const PEEL_DUR = 0.20;
+
+    const evalCylinderPose = (
+      slotIndex: number,
+      count: number,
+      pVal: number,
+      idleTime: number,
+    ) => {
+      const gatherOpen = lerp(0.90, 1.0, smootherstep(0.02, 0.30, pVal));
+      const approach = smootherstep(0.30, 0.84, pVal);
+      const cylR =
+        clamp(Math.min(vw, vh) * lerp(0.22, 0.34, approach), 120, 360) *
+        gatherOpen;
+      const cylZ = lerp(-440, 110, approach);
+      const cylScale =
+        vw < 700 ? lerp(0.46, 0.68, approach) : lerp(0.54, 0.88, approach);
+      const cylCenterX =
+        vw < 768 ? 0 : lerp(0, vw * 0.04, smootherstep(0.38, 0.78, pVal));
+      const cylCenterY = lerp(-vh * 0.02, -vh * 0.10, approach);
+      const cylPitch = quatFromEulerXYZ(0.28, 0, 0);
+
+      // Synchronize cylinder spin so card `slotIndex` reaches LAUNCH_ANGLE (+0.48π, right side)
+      // at exact pVal === card.peelStart, with idle drift fading out cleanly before peel begins
+      const idleSpin =
+        idleTime * 0.03 * (1 - smootherstep(0.20, PEEL_START_MIN, pVal));
+      const spinTurn = ((count - 1) / Math.max(count, 1)) * Math.PI * 2;
+      const cylSpin =
+        ((pVal - PEEL_START_MIN) / PEEL_SPAN) * spinTurn + idleSpin;
+      const baseAngle =
+        LAUNCH_ANGLE - (slotIndex / Math.max(count, 1)) * Math.PI * 2;
+      const angle = baseAngle + cylSpin;
+
+      const rawCyl: Vec3 = [
+        cylR * Math.sin(angle),
+        Math.sin(angle * 2 + idleTime * 0.5) * 3.0 * (1 - smootherstep(0.24, 0.34, pVal)),
+        cylR * Math.cos(angle),
+      ];
+      const rotCyl = rotateByQuat(cylPitch, rawCyl);
+      const pos: Vec3 = [
+        cylCenterX + rotCyl[0],
+        cylCenterY + rotCyl[1],
+        cylZ + rotCyl[2],
+      ];
+      const q = mulQuat(
+        cylPitch,
+        quatFromEulerXYZ(0, angle + Math.PI * 0.5, 0),
+      );
+      return {
+        pos,
+        q,
+        scale: cylScale,
+        cylR,
+        cylCenterX,
+        cylZ,
+        angle,
+      };
+    };
+
     const buildChoreoCards = (): ChoreoCard[] => {
       const cols = vw < 700 ? 4 : 6;
       const rows = vw < 700 ? 5 : 6;
@@ -1819,7 +1880,6 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       for (let i = 0; i < count; i++) {
         const col = i % cols;
         const row = Math.floor(i / cols);
-        const gatherOrder = i / Math.max(count - 1, 1);
         const peelOrder = i / Math.max(count - 1, 1);
         const picture = (row * 3 + col) % KINDS.length;
         list.push({
@@ -1827,10 +1887,11 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           picture,
           col,
           row,
-          gatherStart: 0.03 + gatherOrder * 0.20,
-          dynamicGatherStart: 0.03 + gatherOrder * 0.20,
+          gatherStart: 0.03 + peelOrder * 0.18,
+          dynamicGatherStart: 0.03 + peelOrder * 0.18,
           pairedPose: null,
-          peelStart: 0.46 + peelOrder * 0.23,
+          // Row-by-row top-left to bottom-right sequential peel (0.28 -> 0.72)
+          peelStart: PEEL_START_MIN + peelOrder * PEEL_SPAN,
           aero: null,
           smooth: null,
           hoverLift: 0,
@@ -1846,37 +1907,25 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       const snap = sheets.map((s) => poseOf(s, 0));
       const count = choreoCards.length;
 
-      // Reset slot assignments
       for (const c of choreoCards) {
         c.pairedPose = null;
         c.dynamicGatherStart = c.gatherStart;
       }
 
-      // Compute initial cylinder target positions at p = 0.28 for proximity + hemisphere pairing
-      const cylRInit = clamp(Math.min(vw, vh) * 0.29, 145, 330);
-      const cylSpinInit = 0.28 * Math.PI * 1.12;
-      const cylPitchInit = quatFromEulerXYZ(0.28, 0, 0);
-
+      // 1) Evaluate all cylinder slots at p = 0.24 and sort strictly by initial azimuth
       const slots = choreoCards.map((_, i) => {
-        const angle = -(i / count) * Math.PI * 2 + cylSpinInit + Math.PI * 0.12;
-        const rawCyl: Vec3 = [
-          cylRInit * Math.sin(angle),
-          Math.sin(angle * 2) * 3.5,
-          cylRInit * Math.cos(angle),
-        ];
-        const rotCyl = rotateByQuat(cylPitchInit, rawCyl);
-        const pos: Vec3 = [rotCyl[0], rotCyl[1] - vh * 0.02, rotCyl[2] - 180];
+        const st = evalCylinderPose(i, count, 0.24, 0);
         return {
           slotIdx: i,
-          angle,
-          isFront: Math.cos(angle) > 0,
-          pos,
-          az: Math.atan2(pos[0], -pos[1]),
-          taken: false,
+          angle: st.angle,
+          isFront: Math.cos(st.angle) > 0,
+          pos: st.pos,
+          az: Math.atan2(st.pos[0], -st.pos[1]),
         };
       });
+      const sortedSlots = [...slots].sort((a, b) => a.az - b.az);
 
-      // Compute world position, radial distance, and depth for every live portal card
+      // 2) Sort live portal cards strictly by azimuth around center
       const liveCards = snap.map((pose) => {
         const pWorld: Vec3 = [
           pose.x / pose.m,
@@ -1892,76 +1941,88 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           az: Math.atan2(pWorld[0], -pWorld[1]),
         };
       });
+      liveCards.sort((a, b) => a.az - b.az);
 
-      // Sort from nearest foreground (depth descending) to farthest / deepest (depth ascending)
-      liveCards.sort((a, b) => b.depth - a.depth);
+      const m = Math.min(liveCards.length, count);
+      const skipCount = Math.max(0, count - m);
 
+      // 3) Distribute any extra fill slots evenly into back-hemisphere gaps (cos(angle) <= 0)
+      const skipSet = new Set<number>();
+      if (skipCount > 0) {
+        const backIdx = sortedSlots
+          .map((_, idx) => idx)
+          .filter((idx) => !sortedSlots[idx].isFront);
+        if (backIdx.length >= skipCount) {
+          for (let k = 0; k < skipCount; k++) {
+            const pick = Math.floor(((k + 0.5) * backIdx.length) / skipCount);
+            skipSet.add(backIdx[Math.min(pick, backIdx.length - 1)]);
+          }
+        } else {
+          for (const idx of backIdx) skipSet.add(idx);
+          const rem = skipCount - skipSet.size;
+          const frontIdx = sortedSlots
+            .map((_, idx) => idx)
+            .filter((idx) => !skipSet.has(idx));
+          for (let k = 0; k < rem; k++) {
+            const pick = Math.floor(((k + 0.5) * frontIdx.length) / rem);
+            skipSet.add(frontIdx[Math.min(pick, frontIdx.length - 1)]);
+          }
+        }
+      }
+
+      const activeSlots = sortedSlots.filter((_, idx) => !skipSet.has(idx));
+      const unpairedSlots = sortedSlots.filter((_, idx) => skipSet.has(idx));
+
+      // 4) Find the single global cyclic shift minimizing total angular error so lanes NEVER cross
+      let bestShift = 0;
+      let bestErr = Infinity;
+      for (let shift = 0; shift < m; shift++) {
+        let err = 0;
+        for (let k = 0; k < m; k++) {
+          const sl = activeSlots[(k + shift) % m];
+          err += Math.abs(wrapPi(liveCards[k].az - sl.az));
+        }
+        if (err < bestErr) {
+          bestErr = err;
+          bestShift = shift;
+        }
+      }
+
+      // Compute outer/far normalization across live cards
       let minDepth = Infinity;
       let maxDepth = -Infinity;
       let minRad = Infinity;
       let maxRad = -Infinity;
-      for (const lc of liveCards) {
+      for (let k = 0; k < m; k++) {
+        const lc = liveCards[k];
         if (lc.depth < minDepth) minDepth = lc.depth;
         if (lc.depth > maxDepth) maxDepth = lc.depth;
         if (lc.radial < minRad) minRad = lc.radial;
         if (lc.radial > maxRad) maxRad = lc.radial;
       }
 
-      const pickClosestSlot = (
-        lc: (typeof liveCards)[number],
-        preferFront: boolean,
-      ) => {
-        let bestIdx = -1;
-        let bestCost = Infinity;
-        for (let s = 0; s < slots.length; s++) {
-          const sl = slots[s];
-          if (sl.taken) continue;
-          if (preferFront && !sl.isFront) continue;
-          if (!preferFront && sl.isFront) continue;
-          const dist3d = Math.hypot(
-            lc.pWorld[0] - sl.pos[0],
-            lc.pWorld[1] - sl.pos[1],
-            lc.pWorld[2] - sl.pos[2],
-          );
-          const angDelta = Math.abs(wrapPi(lc.az - sl.az));
-          const cost = dist3d + angDelta * 140;
-          if (cost < bestCost) {
-            bestCost = cost;
-            bestIdx = s;
-          }
-        }
-        return bestIdx;
-      };
-
-      // Pair nearest foreground cards to closest available front-facing slots first,
-      // then farther/deeper cards to closest available back-hemisphere slots
-      for (const lc of liveCards) {
-        let chosen = pickClosestSlot(lc, true);
-        if (chosen === -1) {
-          chosen = pickClosestSlot(lc, false);
-        }
-        if (chosen === -1) break;
-        slots[chosen].taken = true;
-        const card = choreoCards[chosen];
+      for (let k = 0; k < m; k++) {
+        const lc = liveCards[k];
+        const targetSlot = activeSlots[(k + bestShift) % m];
+        const card = choreoCards[targetSlot.slotIdx];
         card.pairedPose = lc.pose;
 
-        // Normalize distance/depth into farNorm in [0, 1] (1 = farthest/deepest/outer, 0 = nearest foreground)
+        // outerNorm in [0, 1]: 1 = outermost/farthest, 0 = innermost/nearest
+        const radNorm =
+          maxRad > minRad ? (lc.radial - minRad) / (maxRad - minRad) : 0.5;
         const depthFar =
           maxDepth > minDepth ? (maxDepth - lc.depth) / (maxDepth - minDepth) : 0.5;
-        const radFar =
-          maxRad > minRad ? (lc.radial - minRad) / (maxRad - minRad) : 0.5;
-        const farNorm = clamp(depthFar * 0.65 + radFar * 0.35, 0, 1);
+        const outerNorm = clamp(radNorm * 0.6 + depthFar * 0.4, 0, 1);
 
-        // Far/deep/outer cards lead (0.015 -> 0.095); mid & nearest foreground cards follow (0.085 -> 0.21)
-        if (farNorm >= 0.5) {
-          card.dynamicGatherStart = lerp(0.015, 0.095, (1 - farNorm) * 2);
+        // Outermost/farthest cards move first (0.01 -> 0.11); inner cards follow smoothly (0.09 -> 0.21)
+        if (outerNorm >= 0.5) {
+          card.dynamicGatherStart = lerp(0.01, 0.11, (1 - outerNorm) * 2);
         } else {
-          card.dynamicGatherStart = lerp(0.085, 0.21, (0.5 - farNorm) * 2);
+          card.dynamicGatherStart = lerp(0.09, 0.21, (0.5 - outerNorm) * 2);
         }
       }
 
-      // Any remaining unpaired slots are strictly back-hemisphere; stagger them smoothly across 0.08..0.24
-      const unpairedSlots = slots.filter((s) => !s.taken);
+      // Stagger unpaired back-hemisphere fill cards evenly across 0.08 -> 0.24
       const uCount = unpairedSlots.length;
       for (let u = 0; u < uCount; u++) {
         const card = choreoCards[unpairedSlots[u].slotIdx];
@@ -2025,21 +2086,8 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       const rows = Math.ceil(count / cols);
       const sc = frameScale(frame);
 
-      // Stage 1 & 2: Elevated 3D Circular Rolodex Cylinder — smoothly opening on gather, expanding & drifting left on peel
-      const gatherOpen = lerp(0.90, 1.0, smootherstep(0.02, 0.30, p));
-      const cylExpand = smootherstep(0.42, 0.68, p);
-      const peelShift = smootherstep(0.48, 0.82, p);
-      const cylR =
-        clamp(Math.min(vw, vh) * 0.29, 145, 330) *
-        gatherOpen *
-        lerp(1.0, 1.22, cylExpand);
-      const cylSpin = p * Math.PI * 1.12 + choreoTime * 0.05;
-      const cylPitch = quatFromEulerXYZ(0.28, 0, 0);
-      const cylScale = vw < 700 ? 0.64 : 0.78;
-      const cylCenterX = vw < 768 ? 0 : -vw * 0.10 * peelShift;
-
-      // Stage 4: Large, readable diagonal isometric grid syncing smoothly with the slow white panel (0.72 -> 0.89)
-      const panelExpand = smootherstep(0.72, 0.89, p);
+      // Stage 4: Large, readable diagonal isometric grid syncing smoothly with the right-side white panel (0.76 -> 0.91)
+      const panelExpand = smootherstep(0.76, 0.91, p);
       const gridQ = quatFromEulerXYZ(-0.56, 0.32, 0.52);
       const gridScale = vw < 700 ? 0.66 : 0.90;
       const stepX = cardSize * gridScale * CARD_ASPECT * 1.07;
@@ -2058,38 +2106,30 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         // Keep card artwork 100% consistent across portal -> cylinder -> ribbon -> grid (zero mid-spin swap!)
         const picture = paired ? paired.picture : card.picture;
 
-        // 1) Cylinder Pose — back cards rise gently above front cards; cylinder drifts left during peel
-        const angle = -(i / count) * Math.PI * 2 + cylSpin + Math.PI * 0.12;
-        const rawCyl: Vec3 = [
-          cylR * Math.sin(angle),
-          Math.sin(angle * 2 + choreoTime * 0.65) * 3.5,
-          cylR * Math.cos(angle),
-        ];
-        const rotCyl = rotateByQuat(cylPitch, rawCyl);
-        const cylPos: Vec3 = [
-          cylCenterX + rotCyl[0],
-          rotCyl[1] - vh * 0.02,
-          rotCyl[2] - 180,
-        ];
-        const cylQ = mulQuat(
-          cylPitch,
-          quatFromEulerXYZ(0, angle + Math.PI * 0.5, 0),
-        );
+        // 1) Cylinder Pose (starts small/deep at p=0.22..0.32, approaches camera & grows larger as cards unwind)
+        const cyl = evalCylinderPose(i, count, p, choreoTime);
 
-        // 2) Perspective Tabletop Grid Pose
+        // 2) Perspective Tabletop Grid Pose + traveling row waviness during distribution
+        const uPeel = smootherstep(card.peelStart, card.peelStart + PEEL_DUR, p);
+        const arcWave = Math.sin(Math.PI * uPeel);
+        const settleRipple =
+          smootherstep(0.65, 1.0, uPeel) * (1 - smootherstep(0.88, 0.99, p));
+        const wavePhase = p * 14.0 - card.row * 1.15 - card.col * 0.65;
+
         const localGrid: Vec3 = [
           (card.col - (cols - 1) * 0.5) * stepX,
           ((rows - 1) * 0.5 - card.row) * stepY,
           0,
         ];
         const rotGrid = rotateByQuat(gridQ, localGrid);
+        const waveOffset = Math.sin(wavePhase) * 24 * settleRipple;
         let gridPos: Vec3 = [
-          gridCenterX + rotGrid[0],
-          gridCenterY + rotGrid[1],
-          gridCenterZ + rotGrid[2],
+          gridCenterX + rotGrid[0] + gridNormal[0] * waveOffset,
+          gridCenterY + rotGrid[1] + gridNormal[1] * waveOffset,
+          gridCenterZ + rotGrid[2] + gridNormal[2] * waveOffset,
         ];
 
-        // Subtle pointer hover lift in the settled grid
+        // Subtle pointer hover lift in the settled grid (clean Z-lift, zero extra hover warp)
         let hoverTarget = 0;
         if (pointer.active && p > 0.74) {
           const camZ = Math.max(10, FOCAL_V - gridPos[2]);
@@ -2111,42 +2151,54 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           ];
         }
 
-        // 3) Cohesive Spiral-Ribbon Peel (Stage 3): cards lift from back-top of cylinder & sweep left
-        const uPeel = smootherstep(card.peelStart, card.peelStart + 0.18, p);
-        const arcWave = Math.sin(Math.PI * uPeel);
+        const cardGridQ =
+          settleRipple > 1e-4
+            ? mulQuat(
+                gridQ,
+                quatFromEulerXYZ(
+                  0.07 * Math.cos(wavePhase) * settleRipple,
+                  0.05 * Math.sin(wavePhase) * settleRipple,
+                  0,
+                ),
+              )
+            : gridQ;
 
+        // 3) Fixed Right-Side Tangent Peel (Stage 3, 100% symmetric on reverse scroll)
         let choreoPos: Vec3;
         let choreoQ: Quat;
         let choreoScale: number;
 
         if (uPeel <= 0.0001) {
-          choreoPos = cylPos;
-          choreoQ = cylQ;
-          choreoScale = cylScale;
+          choreoPos = cyl.pos;
+          choreoQ = cyl.q;
+          choreoScale = cyl.scale;
         } else if (uPeel >= 0.9999) {
           choreoPos = gridPos;
-          choreoQ = gridQ;
+          choreoQ = cardGridQ;
           choreoScale = gridScale;
         } else {
-          // Cohesive ribbon launching from the back-right of the cylinder and arching gracefully over to the left grid
-          const ctrlX = lerp(cylPos[0], gridPos[0], 0.36) + vw * 0.09;
-          const ctrlY = Math.max(cylPos[1], gridPos[1]) + vh * 0.21;
-          const ctrlZ = lerp(cylPos[2], gridPos[2], 0.5) - 90;
+          // Deterministic right-side launch pose at exact p = card.peelStart (angle === LAUNCH_ANGLE)
+          const launch = evalCylinderPose(i, count, card.peelStart, 0);
+          const launchPos = launch.pos;
+          const launchQ = launch.q;
+          const ctrlX = lerp(launchPos[0], gridPos[0], 0.38) + vw * 0.08;
+          const ctrlY = Math.max(launchPos[1], gridPos[1]) + vh * 0.26;
+          const ctrlZ = lerp(launchPos[2], gridPos[2], 0.45) + 40;
           const omt = 1 - uPeel;
           choreoPos = [
-            omt * omt * cylPos[0] + 2 * omt * uPeel * ctrlX + uPeel * uPeel * gridPos[0],
-            omt * omt * cylPos[1] + 2 * omt * uPeel * ctrlY + uPeel * uPeel * gridPos[1],
-            omt * omt * cylPos[2] + 2 * omt * uPeel * ctrlZ + uPeel * uPeel * gridPos[2],
+            omt * omt * launchPos[0] + 2 * omt * uPeel * ctrlX + uPeel * uPeel * gridPos[0],
+            omt * omt * launchPos[1] + 2 * omt * uPeel * ctrlY + uPeel * uPeel * gridPos[1],
+            omt * omt * launchPos[2] + 2 * omt * uPeel * ctrlZ + uPeel * uPeel * gridPos[2],
           ];
-          const bankQ = quatFromEulerXYZ(-0.16 * arcWave, 0.12 * arcWave, 0.22 * arcWave);
-          choreoQ = mulQuat(bankQ, slerpQuat(cylQ, gridQ, uPeel));
-          choreoScale = lerp(cylScale, gridScale, uPeel) + arcWave * 0.14;
+          const bankQ = quatFromEulerXYZ(-0.18 * arcWave, 0.14 * arcWave, 0.24 * arcWave);
+          choreoQ = mulQuat(bankQ, slerpQuat(launchQ, cardGridQ, uPeel));
+          choreoScale = lerp(launch.scale, gridScale, uPeel) + arcWave * 0.14;
         }
 
-        // 4) Portal <-> Cylinder Gather (Stage 0 <-> Stage 1)
+        // 4) Non-Crossing Outer-Inward Gather (Stage 0 <-> Stage 1)
         const uGather = smootherstep(
           card.dynamicGatherStart,
-          card.dynamicGatherStart + 0.25,
+          card.dynamicGatherStart + 0.24,
           p,
         );
         const gatherArc = Math.sin(Math.PI * uGather);
@@ -2165,19 +2217,20 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
               -paired.y / paired.m,
               FOCAL_V - FOCAL_V / paired.m,
             ];
-            // Outward orbital arc around cylinder perimeter so cards never cut through the center
+            // Gentle outward radial bow + deterministic Z-lane separation so adjacent cards stay cleanly spaced
             const mx = lerp(pWorld[0], choreoPos[0], 0.5);
             const my = lerp(pWorld[1], choreoPos[1], 0.5);
             const mz = lerp(pWorld[2], choreoPos[2], 0.5);
-            const dx = mx - cylCenterX;
-            const dz = mz - -180;
+            const dx = mx - cyl.cylCenterX;
+            const dz = mz - cyl.cylZ;
             const rLen = Math.hypot(dx, dz);
-            const rx = rLen > 1e-3 ? dx / rLen : Math.sin(angle);
-            const rz = rLen > 1e-3 ? dz / rLen : Math.cos(angle);
-            const orbitOut = cylR * 0.22 * gatherArc;
+            const rx = rLen > 1e-3 ? dx / rLen : Math.sin(cyl.angle);
+            const rz = rLen > 1e-3 ? dz / rLen : Math.cos(cyl.angle);
+            const orbitOut = cyl.cylR * 0.18 * gatherArc;
+            const zLane = ((i % 3) - 1) * 18 * gatherArc;
             const midX = mx + rx * orbitOut;
             const midY = my + 12 * gatherArc;
-            const midZ = mz + rz * orbitOut;
+            const midZ = mz + rz * orbitOut + zLane;
             const om = 1 - uGather;
             finalPos = [
               om * om * pWorld[0] + 2 * om * uGather * midX + uGather * uGather * choreoPos[0],
@@ -2201,9 +2254,9 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
             if (uGather <= 0.04) continue;
             // Unpaired back-hemisphere fill cards emerge cleanly from deeper behind the portal
             const origin: Vec3 = [
-              cylCenterX + cylR * 0.55 * Math.sin(angle),
+              cyl.cylCenterX + cyl.cylR * 0.55 * Math.sin(cyl.angle),
               -vh * 0.04,
-              -520,
+              -580,
             ];
             finalPos = [
               lerp(origin[0], choreoPos[0], uGather),
@@ -2211,30 +2264,44 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
               lerp(origin[2], choreoPos[2], uGather),
             ];
             finalQ = choreoQ;
-            finalScale = lerp(0.45, choreoScale, uGather);
+            finalScale = lerp(0.42, choreoScale, uGather);
             finalAlpha = smootherstep(0.05, 0.55, uGather);
           }
         }
 
-        // Pure velocity-driven critically damped aero spring physics (flexes in motion, settles flat & crisp at rest)
+        // Velocity-driven aero spring physics + expressive concave peel scoop + wavy row settling
         card.aero = stepAero(card.aero, finalPos, finalQ, dt);
         const aeroBlend = paired ? smootherstep(0.0, 0.25, uGather) : 1;
         let targetBend = paired
           ? lerp(paired.bend, card.aero.bend, aeroBlend)
           : card.aero.bend;
-        // Clamp gather bend to <= 0.28 so cards never curl into neighbors while slotting into the cylinder
-        if (uGather < 0.9999) {
-          targetBend = clamp(targetBend, -0.28, 0.28);
-        }
-        const targetFlutter = paired
+        let targetFlutter = paired
           ? lerp(paired.flutter, card.aero.flutter, aeroBlend)
           : card.aero.flutter;
-        const targetAxis = paired
+        let targetAxis = paired
           ? lerp(paired.axis, card.aero.axis, aeroBlend)
           : card.aero.axis;
         const targetPhase = paired
           ? lerp(paired.phase, card.aero.phase, aeroBlend)
           : card.aero.phase;
+
+        // Clamp gather bend to <= 0.28 so cards never curl into neighbors while slotting into the cylinder
+        if (uGather < 0.9999) {
+          targetBend = clamp(targetBend, -0.28, 0.28);
+        }
+
+        // Concave paper scoop in peel flight + traveling row wave scoop while populating grid
+        if (arcWave > 1e-4) {
+          targetBend += 0.78 * arcWave;
+          targetFlutter += 0.024 * arcWave;
+          targetAxis = lerp(targetAxis, lerp(0.0, 0.28, arcWave), arcWave * 0.85);
+        }
+        const rowWaveBend =
+          0.22 * Math.sin(wavePhase) * settleRipple +
+          0.14 * (1 - smootherstep(0.85, 0.98, p)) * smootherstep(0.4, 0.9, uPeel);
+        if (Math.abs(rowWaveBend) > 1e-4) {
+          targetBend += rowWaveBend;
+        }
 
         const [cBend, cFlutter] = clampCurvature(
           targetBend,

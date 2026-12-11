@@ -104,27 +104,26 @@ export default function Home() {
   }, []);
 
   const handleScrollProgress = useCallback((p: number) => {
-    // Slow, deliberate white #f5f5f7 right-side panel arrival (0.72 -> 0.89)
-    const panel = smoother(0.72, 0.89, p);
+    // Right-side #f5f5f7 split panel arrives smoothly as final foreground cylinder cards finish landing (0.76 -> 0.91)
+    const panel = smoother(0.76, 0.91, p);
     if (panelRef.current) {
       panelRef.current.style.transform = `translate3d(${((1 - panel) * 100).toFixed(2)}%, 0, 0)`;
-      panelRef.current.style.opacity = smooth(0.71, 0.78, p).toFixed(3);
+      panelRef.current.style.opacity = smooth(0.75, 0.82, p).toFixed(3);
       panelRef.current.style.pointerEvents = panel > 0.7 ? "auto" : "none";
     }
 
-    // Start text animation ONLY AFTER the white panel is fully in its desired 50% place (p >= 0.895)
-    // and play symmetric reverse exit cleanly when scrolling back up (p < 0.875)
-    if (phaseRef.current !== "entering" && p >= 0.895) {
+    // Start text animation right as the white panel lands (p >= 0.89) and play symmetric reverse exit on scroll up (p < 0.865)
+    if (phaseRef.current !== "entering" && p >= 0.89) {
       phaseRef.current = "entering";
       setTextPhase("entering");
-    } else if (phaseRef.current === "entering" && p < 0.875) {
+    } else if (phaseRef.current === "entering" && p < 0.865) {
       phaseRef.current = "exiting";
       setTextPhase("exiting");
     }
 
-    // CTA button enters ON SCROLL at the very end, after all text has arrived
+    // CTA button enters ON SCROLL at the very end (0.93 -> 0.99)
     if (ctaRef.current) {
-      const b = smoother(0.94, 0.995, p);
+      const b = smoother(0.93, 0.99, p);
       ctaRef.current.style.opacity = b.toFixed(3);
       ctaRef.current.style.transform = `translate3d(0, ${((1 - b) * 18).toFixed(2)}px, 0)`;
       ctaRef.current.style.pointerEvents = b > 0.5 ? "auto" : "none";
