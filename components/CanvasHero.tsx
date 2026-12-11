@@ -2025,7 +2025,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
 
       // Every card rotates around the cylinder and releases at the EXACT SAME back-right gate (GATE_THETA = 2.20 rad)
       // During peel (p = 0.38 -> 0.72), cylRot advances by a full 2*PI so every card hits GATE_THETA at its peelStart!
-      const GATE_THETA = 1.78; // sin(1.78) = +0.98 (right side), cos(1.78) = -0.21 (slightly back-right)
+      const GATE_THETA = 1.32; // sin(1.32) = +0.97 (far right), cos(1.32) = +0.25 (front-right, never behind)
       const PRE_PEEL_ROT = 0.48; // rotation accumulated during p = 0.22 -> 0.36 before peel begins
       const ordered = cards.map((c, idx) => {
         const thetaAtPeelStart = c.slotAngle + PRE_PEEL_ROT;
@@ -2158,15 +2158,15 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       // Compact initial carousel that smoothly approaches & grows larger in parallel with rotation & scattering
       const evalCylFrame = (p: number) => {
         const approach = smootherstep(0.34, 0.78, p);
-        const tiltX = lerp(0.16, 0.26, approach);
-        const r = clamp(Math.min(vw, vh) * lerp(0.215, 0.34, approach), 120, 345);
+        const tiltX = lerp(0.16, 0.25, approach);
+        const r = clamp(Math.min(vw, vh) * lerp(0.275, 0.375, approach), 155, 385);
         const cx = vw < 768 ? 0 : lerp(0, vw * 0.05, approach);
         const cy = lerp(0, -vh * 0.06, approach);
-        const cz = lerp(-295, 110, approach);
+        const cz = lerp(-155, 135, approach);
         const sc =
           vw < 700
-            ? lerp(0.46, 0.70, approach)
-            : lerp(0.54, 0.86, approach);
+            ? lerp(0.56, 0.78, approach)
+            : lerp(0.66, 0.94, approach);
         const rot = evalCylRot(p);
         return { r, cx, cy, cz, sc, rot, tiltX };
       };
@@ -2244,15 +2244,15 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         // Low-altitude, viewport-clamped Quadratic Bezier canopy sweep from back-right over cylinder into left grid
         const peelArc = Math.sin(uPeel * Math.PI);
         const peelWave = Math.sin(uPeel * Math.PI * 2);
-        const ctrlX = lerp(posGather[0], gridPos[0], 0.44) + vw * 0.03;
+        const ctrlX = lerp(posGather[0], gridPos[0], 0.24) + vw * 0.14;
         const ctrlY =
           clamp(
-            Math.max(posGather[1], gridPos[1]) + vh * 0.12,
-            vh * 0.14,
-            vh * 0.27,
+            Math.max(posGather[1], gridPos[1]) + vh * 0.13,
+            vh * 0.16,
+            vh * 0.28,
           ) +
           peelWave * 16;
-        const ctrlZ = lerp(posGather[2], gridPos[2], 0.5) + 48;
+        const ctrlZ = Math.max(posGather[2], gridPos[2]) + 85;
 
         const invP = 1 - uPeel;
         const basePos: Vec3 = [
