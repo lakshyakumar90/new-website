@@ -157,14 +157,14 @@ const WIND_TURB = 0.25;
 const WIND_SWIRL = 2.8;
 const WIND_WAVELENGTH = 580;
 
-// Velocity-driven paper bend & flutter constants
-const AERO_FULL_SPEED = 2200;
-const AERO_BEND = 1.25;
-const AERO_FLUTTER = 0.075;
+// Velocity-driven paper bend & flutter constants (exact premotio.com physics)
+const AERO_FULL_SPEED = 2400;
+const AERO_BEND = 1.1;
+const AERO_FLUTTER = 0.05;
 const AERO_TAKES = 10;
 const AERO_LETS = 5;
 const AERO_SWING = 4;
-const PAPER_FOLLOW_TAU = 0.13;
+const PAPER_FOLLOW_TAU = 0.08;
 
 // Simulation & spring constants
 const SUBSTEP = 1 / 120;
@@ -1040,11 +1040,14 @@ function buildPosterAtlas(): HTMLCanvasElement {
 // ─── WebGL Shaders ───────────────────────────────────────────────────────────
 
 // Pass 1: Subdivided 3D Card Mesh with Torus-Tube Wrapping + Cylindrical Paper Bend + Flutter
-const CARD_VERT_SHADER = `
-precision highp float;
+function buildCardVertShader(isWebGL2: boolean): string {
+  const header = isWebGL2 ? "#version 300 es\n" : "";
+  const attr = isWebGL2 ? "in" : "attribute";
+  const vary = isWebGL2 ? "out" : "varying";
+  return `${header}precision highp float;
 
-attribute vec2 aPos; // [-0.5, 0.5] subdivided grid
-attribute vec2 aUv;
+${attr} vec2 aPos; // [-0.5, 0.5] subdivided grid
+${attr} vec2 aUv;
 
 uniform vec2 uViewport;
 uniform vec3 uRing;      // (R/RING_SCALE, a/RING_SCALE, FOCAL_V - FOCAL_V/RING_SCALE)
@@ -1056,9 +1059,9 @@ uniform vec4 uPaper;     // (bend, axis, flutter, phase)
 uniform vec4 uTube;      // (toward, along, roll, tubeSize; tubeSize <= 0 => free flight)
 uniform vec4 uWay;       // (cosHeading, -sinHeading, pushedX, pushedY)
 
-varying vec2 vUv;
-varying vec3 vNormal;
-varying float vShown;
+${vary} vec2 vUv;
+${vary} vec3 vNormal;
+${vary} float vShown;
 
 vec3 turned(vec4 q, vec3 v) {
   return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
@@ -1134,21 +1137,51 @@ void main() {
   gl_Position = vec4(projX, projY, ndcZ, 1.0);
 }
 `;
+}
 
-const CARD_FRAG_SHADER = `
-precision highp float;
+function buildCardFragShader(isWebGL2: boolean, hasDerivatives: boolean): string {
+  const header = isWebGL2
+    ? "#version 300 es\n"
+    : hasDerivatives
+      ? "#extension GL_OES_standard_derivatives : enable\n"
+      : "";
+  const vary = isWebGL2 ? "in" : "varying";
+  const outDecl = isWebGL2 ? "out vec4 fragColor;\n" : "";
+  const texFn = isWebGL2 ? "texture" : "texture2D";
+  const outName = isWebGL2 ? "fragColor" : "gl_FragColor";
+  const sdfBlock =
+    isWebGL2 || hasDerivatives
+      ? `  // Screen-pixel-accurate circular rounded-corner SDF & 1.4px hairline rim at every depth
+  vec2 px = max(fwidth(vUv), vec2(1e-6));
+  vec2 halfSize = 0.5 / px;
+  float r = 0.5 * uCorner * (1.0 / px.x + (uDims.x / uDims.y) / px.y);
+  vec2 q = abs(vUv - 0.5) / px - (halfSize - r);
+  float inside = r - length(max(q, 0.0)) - min(max(q.x, q.y), 0.0);
+  float aa = smoothstep(-0.5, 0.5, inside);
+  float rimShade = 1.0 - 0.14 * (1.0 - smoothstep(0.0, 1.4, inside));`
+      : `  // Fallback aspect-corrected rounded-corner SDF when derivatives are unavailable
+  vec2 aspect = vec2(uDims.x / max(uDims.y, 1e-4), 1.0);
+  vec2 halfSize = 0.5 * aspect;
+  float r = uCorner * aspect.x;
+  vec2 q = abs(vUv - 0.5) * aspect - (halfSize - r);
+  float inside = r - length(max(q, 0.0)) - min(max(q.x, q.y), 0.0);
+  float aa = smoothstep(-0.004, 0.004, inside);
+  float rimShade = 1.0 - 0.14 * (1.0 - smoothstep(0.0, 0.012, inside));`;
+
+  return `${header}precision highp float;
 
 uniform sampler2D uAtlas;
 uniform vec2 uAtlasOffset;
 uniform vec2 uAtlasScale;
+uniform vec2 uDims;
 uniform float uShade;
 uniform float uCorner;
 uniform float uAlpha;
 
-varying vec2 vUv;
-varying vec3 vNormal;
-varying float vShown;
-
+${vary} vec2 vUv;
+${vary} vec3 vNormal;
+${vary} float vShown;
+${outDecl}
 void main() {
   if (vShown * uAlpha < 0.004) discard;
 
@@ -1160,13 +1193,9 @@ void main() {
   }
 
   vec2 atlasUv = uAtlasOffset + clamp(uv, 0.0, 1.0) * uAtlasScale;
-  vec4 col = texture2D(uAtlas, atlasUv);
+  vec4 col = ${texFn}(uAtlas, atlasUv);
 
-  // Smooth rounded-corner SDF + crisp anti-aliased hairline rim
-  vec2 pBox = abs(vUv - 0.5) - (vec2(0.5) - vec2(uCorner));
-  float sdf = length(max(pBox, 0.0)) + min(max(pBox.x, pBox.y), 0.0) - uCorner;
-  float aa = 1.0 - smoothstep(-0.012, 0.002, sdf);
-  float rimShade = 1.0 - 0.14 * smoothstep(-0.022, -0.002, sdf);
+${sdfBlock}
 
   // Directional upper-left front light
   float lit = dot(n, normalize(vec3(-0.35, 0.5, 0.8)));
@@ -1174,9 +1203,10 @@ void main() {
 
   float a = vShown * uAlpha * aa;
   if (a < 0.004) discard;
-  gl_FragColor = vec4(col.rgb * rimShade * dim * a, a);
+  ${outName} = vec4(col.rgb * rimShade * dim * a, a);
 }
 `;
+}
 
 // Fullscreen Quad Vertex Shader
 const FULLSCREEN_VERT = `
@@ -1252,8 +1282,7 @@ uniform vec2 uCentre;
 uniform vec2 uRing;      // (R * dpr, a * dpr)
 uniform float uPixel;    // dpr
 uniform vec3 uPaper;
-uniform vec3 uScrollModes; // (portalWeight, ringBlurWeight, gridDofWeight)
-uniform vec3 uHover;       // (pointerX * dpr, (vh - pointerY) * dpr, hoverStrength)
+uniform vec3 uScrollModes; // (portalWeight, 0, 0)
 
 varying vec2 vUv;
 
@@ -1266,7 +1295,7 @@ vec4 tap(vec2 p) {
 // Smooth prismatic spectrum: warm red/amber at 0 -> green -> cool cyan/blue at 1
 vec3 spectrum(float t) {
   vec3 c = clamp(abs(mod(t * 4.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
-  return mix(vec3(1.0), c, 0.88);
+  return mix(vec3(1.0), c, 0.85);
 }
 
 float ease(float x) {
@@ -1286,12 +1315,10 @@ vec4 rays(vec2 p, vec2 dir, float reach, out vec3 cover) {
   float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   ${halfPass ? "const int MOST = 32; float apart = 1.4;" : "const int MOST = 16; float apart = 2.6;"}
   float taps = clamp(ceil(reach / (apart * uPixel)), 4.0, float(MOST));
-  vec2 perp = vec2(-dir.y, dir.x);
   for (int i = 0; i < MOST; i++) {
     if (float(i) >= taps) break;
     float t = (float(i) + grain) / taps;
-    float crossJitter = (fract(grain * 17.3 + float(i) * 0.6180339) - 0.5) * reach * 0.085;
-    vec4 c = tap(p + dir * reach * (t - 0.5) + perp * crossJitter);
+    vec4 c = tap(p + dir * reach * (t - 0.5));
     vec3 k = spectrum(t);
     colour += c.rgb * k;
     cover += c.a * k;
@@ -1309,14 +1336,12 @@ void main() {
   float shorter = min(uSize.x, uSize.y);
 
   float portalW = uScrollModes.x;
-  float ringW = uScrollModes.y;
-  float gridW = uScrollModes.z;
 
   // Magnifying center lens pull (fades out cleanly as cards gather into cylinder)
   float far0 = dist / shorter;
   float pull = 0.20 * portalW * exp(-far0 * far0 / (2.0 * 0.42 * 0.42));
 
-  // Pointer fluid wake flow + curl
+  // Pointer fluid wake flow + curl (distortion around cursor comes ONLY from moving fluid wake)
   vec2 flow = vec2(0.0);
   float curl = 0.0;
   if (uStirred > 0.5) {
@@ -1324,46 +1349,28 @@ void main() {
     flow = w.xy;
     curl = w.z;
   }
-  // Always-on soft optical & chromatic blur aura around hovered cards & surroundings
-  vec2 toCursor = p - uHover.xy;
-  float cursorDist = length(toCursor);
-  vec2 hoverDir = cursorDist > 1.0 ? toCursor / cursorDist : vec2(1.0, 0.0);
-  float hoverR = 0.145 * shorter;
-  float hoverAura = uHover.z * exp(-(cursorDist * cursorDist) / (2.0 * hoverR * hoverR));
-
   float speed = length(flow);
-  vec2 seenAt = c * (1.0 - pull) - flow * 0.011 * uPixel - hoverDir * (hoverAura * 0.010 * shorter);
+  vec2 seenAt = c * (1.0 - pull) - flow * 0.011 * uPixel;
   float d = length(seenAt);
 
-  // Dual-zone spectral smear in portal mode + subtle ring depth fringe + diagonal grid DoF
+  // Exact Premotio dual-zone spectral smear: portal ring lip + viewport edge (zero artificial cylinder/grid blur)
   float x = (d - uRing.x) / max(uRing.y, 1.0);
-  float near = exp(-pow((x + 0.9) / 0.72, 2.0));
+  float near = portalW * exp(-pow((x + 1.0) / 0.6, 2.0));
   vec2 e = abs(2.0 * vUv - 1.0);
-  float far = ease((max(e.x, e.y) - 0.8) / 0.2);
-  float portalReach = (uRing.y * near * 0.76 + shorter * far * 0.08) * portalW;
+  float far = portalW * ease((max(e.x, e.y) - 0.8) / 0.2);
+  float reach = uRing.y * near * 0.460 + shorter * far * 0.058;
 
-  // Very subtle edge softness on cylinder so poster typography stays crisp and readable
-  float ringEdge = smoothstep(0.14, 0.40, far0);
-  float ringReach = shorter * 0.006 * ringEdge * ringW;
-
-  // Gentle tilt-shift depth-of-field on far top-left corner while foreground cards remain razor-sharp
-  float dofAxis = clamp(dot(vUv - vec2(0.38, 0.40), vec2(-0.72, 0.72)), 0.0, 1.0);
-  float dofBack = ease(smoothstep(0.26, 0.74, dofAxis));
-  float dofFarLeft = ease(smoothstep(0.24, 0.02, vUv.x) * smoothstep(0.40, 0.05, vUv.y));
-  float gridReach = shorter * (0.013 * dofBack + 0.009 * dofFarLeft) * gridW;
-
-  vec2 gridDir = normalize(vec2(-0.68, 0.73));
-  vec2 stretch = dir * (portalReach + ringReach) + gridDir * gridReach + hoverDir * (shorter * 0.032 * hoverAura);
+  vec2 stretch = dir * reach;
   if (speed > 1.0) {
     vec2 way = flow / speed;
-    float drawn = min(speed * 0.035, (shorter / uPixel) * 0.042) * uPixel;
+    float drawn = min(speed * 0.0300, (shorter / uPixel) * 0.0350) * uPixel;
     stretch += (dot(way, dir) < 0.0 ? -way : way) * drawn;
   }
   float drawnOut = length(stretch);
   vec2 way = drawnOut > 0.0 ? stretch / drawnOut : dir;
 
   // Bright white emergence light in the center hole (portal mode only)
-  float light = portalW * exp(-pow(d / max(0.82 * (uRing.x - uRing.y), 1.0), 2.0));
+  float light = portalW * exp(-pow(d / max(0.8 * (uRing.x - uRing.y), 1.0), 2.0));
 
   ${
     halfPass
@@ -1489,6 +1496,7 @@ type ChoreoCard = {
   row: number;
   gatherStart: number;
   peelStart: number;
+  aero: AeroState | null;
   smooth: PaperSmooth | null;
   hoverLift: number;
 };
@@ -1796,7 +1804,6 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
     let scrollVel = 0;
     let choreoTime = 0;
     let frozenPortalPoses: Pose[] | null = null;
-    let hoverStrength = 0;
 
     const capturePortalSnapshot = () => {
       if (frozenPortalPoses) return;
@@ -1832,6 +1839,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           // Unhurried cylinder formation (0.03 -> 0.45) and smooth sequential peel (0.48 -> 0.86)
           gatherStart: 0.03 + gatherOrder * 0.20,
           peelStart: 0.46 + peelOrder * 0.23,
+          aero: null,
           smooth: null,
           hoverLift: 0,
         });
@@ -1999,21 +2007,6 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           choreoScale = lerp(cylScale, gridScale, uPeel) + arcWave * 0.14;
         }
 
-        // Silky, expressive paper waviness across all phases (concave scoop in grid + sweeping flex in ribbon)
-        const cylBend =
-          clamp(scrollVel * 0.8, -0.45, 0.45) +
-          0.12 * Math.sin(angle * 2 + choreoTime * 1.4);
-        const gridBend =
-          0.26 +
-          0.16 * Math.sin(choreoTime * 1.25 + card.col * 0.7 + card.row * 0.5) +
-          card.hoverLift * 0.35;
-        const peelBend = arcWave * 0.92 + clamp(scrollVel * 0.3, -0.28, 0.28) * arcWave;
-
-        let targetBend = lerp(cylBend, gridBend, uPeel) + peelBend;
-        let targetFlutter = lerp(0.014, 0.018, uPeel) + arcWave * 0.036;
-        let targetAxis = lerp(0.08, 0.22, uPeel);
-        let targetPhase = choreoTime * 3.2 + i * 0.65;
-
         // 4) Portal <-> Cylinder Gather (Stage 0 <-> Stage 1)
         const uGather = smootherstep(card.gatherStart, card.gatherStart + 0.25, p);
         const gatherArc = Math.sin(Math.PI * uGather);
@@ -2043,10 +2036,6 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
             ];
             finalQ = slerpQuat(paired.q, choreoQ, uGather);
             finalScale = lerp(1.0, choreoScale, uGather);
-            targetBend = lerp(paired.bend, targetBend, uGather) + gatherArc * 0.62;
-            targetFlutter = lerp(paired.flutter, targetFlutter, uGather) + gatherArc * 0.025;
-            targetAxis = lerp(paired.axis, targetAxis, uGather);
-            targetPhase = lerp(paired.phase, targetPhase, uGather);
 
             if (paired.toward < 1 && uGather < 0.85) {
               const tw = lerp(paired.toward, 1, smootherstep(0, 0.7, uGather));
@@ -2073,11 +2062,25 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
             finalQ = choreoQ;
             finalScale = lerp(0.26, choreoScale, uGather);
             finalAlpha = smootherstep(0.06, 0.65, uGather);
-            targetBend += gatherArc * 0.55;
           }
         }
 
-        // Smooth curvature clamping + liquid exponential paper follow
+        // Pure velocity-driven critically damped aero spring physics (flexes in motion, settles flat & crisp at rest)
+        card.aero = stepAero(card.aero, finalPos, finalQ, dt);
+        const aeroBlend = paired ? smootherstep(0.0, 0.25, uGather) : 1;
+        const targetBend = paired
+          ? lerp(paired.bend, card.aero.bend, aeroBlend)
+          : card.aero.bend;
+        const targetFlutter = paired
+          ? lerp(paired.flutter, card.aero.flutter, aeroBlend)
+          : card.aero.flutter;
+        const targetAxis = paired
+          ? lerp(paired.axis, card.aero.axis, aeroBlend)
+          : card.aero.axis;
+        const targetPhase = paired
+          ? lerp(paired.phase, card.aero.phase, aeroBlend)
+          : card.aero.phase;
+
         const [cBend, cFlutter] = clampCurvature(
           targetBend,
           targetFlutter,
@@ -2092,7 +2095,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
             phase: targetPhase,
           };
         } else {
-          const alpha = 1 - Math.exp(-Math.min(dt, 0.1) / 0.11);
+          const alpha = 1 - Math.exp(-Math.min(dt, 0.1) / PAPER_FOLLOW_TAU);
           card.smooth = {
             bend: card.smooth.bend + (cBend - card.smooth.bend) * alpha,
             flutter: card.smooth.flutter + (cFlutter - card.smooth.flutter) * alpha,
@@ -2175,8 +2178,13 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       const isWebGL2 =
         typeof WebGL2RenderingContext !== "undefined" &&
         gl instanceof WebGL2RenderingContext;
+      const hasDerivatives = isWebGL2 || !!gl.getExtension("OES_standard_derivatives");
 
-      const cardProg = createProgram(gl, CARD_VERT_SHADER, CARD_FRAG_SHADER);
+      const cardProg = createProgram(
+        gl,
+        buildCardVertShader(isWebGL2),
+        buildCardFragShader(isWebGL2, hasDerivatives),
+      );
       const halfOptProg = createProgram(
         gl,
         FULLSCREEN_VERT,
@@ -2229,6 +2237,18 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           gl.LINEAR_MIPMAP_LINEAR,
         );
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        const aniso =
+          gl.getExtension("EXT_texture_filter_anisotropic") ||
+          gl.getExtension("MOZ_EXT_texture_filter_anisotropic") ||
+          gl.getExtension("WEBKIT_EXT_texture_filter_anisotropic");
+        if (aniso) {
+          const maxAniso = gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 4;
+          gl.texParameterf(
+            gl.TEXTURE_2D,
+            aniso.TEXTURE_MAX_ANISOTROPY_EXT,
+            Math.min(8, maxAniso),
+          );
+        }
         gl.generateMipmap(gl.TEXTURE_2D);
 
         const dummyTex = gl.createTexture();
@@ -2444,7 +2464,6 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           uPixel: gl.getUniformLocation(prog, "uPixel"),
           uPaper: gl.getUniformLocation(prog, "uPaper"),
           uScrollModes: gl.getUniformLocation(prog, "uScrollModes"),
-          uHover: gl.getUniformLocation(prog, "uHover"),
         });
 
         const hLoc = getOptLocs(halfOptProg);
@@ -2504,17 +2523,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           gl.uniform1f(loc.uPixel, dpr);
           gl.uniform3f(loc.uPaper, PAPER_RGB[0], PAPER_RGB[1], PAPER_RGB[2]);
           const portalW = 1 - smootherstep(0.03, 0.34, smoothScrollP);
-          const ringW =
-            smootherstep(0.18, 0.38, smoothScrollP) *
-            (1 - smootherstep(0.56, 0.78, smoothScrollP));
-          const gridW = smootherstep(0.68, 0.92, smoothScrollP);
-          gl.uniform3f(loc.uScrollModes, portalW, ringW, gridW);
-          gl.uniform3f(
-            loc.uHover,
-            pointer.x * dpr,
-            (vh - pointer.y) * dpr,
-            hoverStrength,
-          );
+          gl.uniform3f(loc.uScrollModes, portalW, 0, 0);
         };
 
         renderFrame = (dt: number) => {
@@ -2598,17 +2607,17 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           }
           progressCbRef.current?.(smoothScrollP);
 
-          // Smoothly ramp hover blur aura on/off whenever cursor is over the canvas
-          const targetHover = pointer.active ? 1 : 0;
-          hoverStrength +=
-            (targetHover - hoverStrength) *
-            (1 - Math.exp(-Math.max(dt, 0.008) * (targetHover > hoverStrength ? 10 : 5)));
-
           if (!reduced) {
             const atTop = targetScrollP <= 0.001 && smoothScrollP <= 0.0015;
             if (atTop) {
-              // Back at top: release snapshot and resume endless center-portal fountain at a calmer 0.68x pace
-              frozenPortalPoses = null;
+              // Back at top: release snapshot, reset choreo aero state, and resume center-portal fountain
+              if (frozenPortalPoses) {
+                frozenPortalPoses = null;
+                for (const c of choreoCards) {
+                  c.aero = null;
+                  c.smooth = null;
+                }
+              }
               stepSimulation(dt * 0.68, pointer);
             } else {
               // Scrolled away from top: freeze portal fountain completely (zero clashing/stuttering)
