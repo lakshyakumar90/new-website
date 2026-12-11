@@ -2028,7 +2028,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       // Every card rotates around the cylinder and releases from the FRONT gate (GATE_THETA = 0.28 rad)
       // Dedicated cylinder rotation (PRE_PEEL_ROT = 1.35 rad) runs cleanly during p = 0.28 -> 0.48 before peel begins,
       // then during peel (p = 0.48 -> 0.76), cylRot advances a full 2*PI so every card hits the front gate at its peelStart!
-      const GATE_THETA = 0.25; // sin(0.25) = +0.25 (front center-right), cos(0.25) = +0.97 (facing viewer)
+      const GATE_THETA = 1.65; // sin(1.65) = +0.997 (right rim), cos(1.65) = -0.08 (just behind right rim so front stays clean)
       const PRE_PEEL_ROT = 1.35; // noticeable full-cylinder spin beat before any card peels off
       const ordered = cards.map((c, idx) => {
         const thetaAtPeelStart = c.slotAngle + PRE_PEEL_ROT;
@@ -2161,11 +2161,11 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       // Bottom-tilted finned carousel matching Premotio: approaches camera, grows larger, and rotates as it unfurls
       const evalCylFrame = (p: number) => {
         const approach = smootherstep(0.42, 0.78, p);
-        const tiltX = lerp(0.24, 0.36, approach);
+        const tiltX = lerp(0.22, 0.34, approach);
         const r = clamp(Math.min(vw, vh) * lerp(0.25, 0.31, approach), 145, 300);
         const cx = vw < 768 ? 0 : lerp(0, vw * 0.05, approach);
-        const cy = lerp(-vh * 0.03, -vh * 0.11, approach);
-        const cz = lerp(-150, 155, approach);
+        const cy = lerp(-vh * 0.04, -vh * 0.12, approach);
+        const cz = lerp(-150, 145, approach);
         const sc =
           vw < 700
             ? lerp(0.54, 0.74, approach)
@@ -2174,30 +2174,30 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         return { r, cx, cy, cz, sc, rot, tiltX };
       };
 
-      // Editorial diagonal 3D grid: starts anchored under the header Contact area (top-center-right),
-      // then glides smoothly into full-bleed left 50% as the approaching cylinder unfurls
+      // Sloped 3D tabletop grid matching Premotio: starts above/right under the header Contact area,
+      // then glides smoothly into a full-bleed left-half receding surface as the approaching cylinder unfurls
       const isMobile = vw < 768;
       const gridGlide = smootherstep(0.48, 0.86, pScroll);
       const tidalEnv =
         smootherstep(0.48, 0.58, pScroll) * (1 - smootherstep(0.84, 0.92, pScroll));
       const gridScale = isMobile
-        ? lerp(0.48, 0.72, gridGlide)
-        : lerp(0.56, 0.83, gridGlide);
-      const gridStepX = cardSize * gridScale * CARD_ASPECT * 1.09;
-      const gridStepY = cardSize * gridScale * 1.08;
+        ? lerp(0.48, 0.76, gridGlide)
+        : lerp(0.56, 0.92, gridGlide);
+      const gridStepX = cardSize * gridScale * CARD_ASPECT * 1.08;
+      const gridStepY = cardSize * gridScale * 1.07;
       const gridCenterX = isMobile
-        ? lerp(vw * 0.12, 0, gridGlide)
-        : lerp(vw * 0.32, -vw * 0.215, gridGlide);
+        ? lerp(vw * 0.10, 0, gridGlide)
+        : lerp(vw * 0.22, -vw * 0.175, gridGlide);
       const gridCenterY = isMobile
-        ? lerp(vh * 0.06, vh * 0.02, gridGlide)
-        : lerp(-vh * 0.04, -vh * 0.015, gridGlide);
+        ? lerp(vh * 0.14, vh * 0.04, gridGlide)
+        : lerp(vh * 0.12, vh * 0.03, gridGlide);
       const gridCenterZ = isMobile
-        ? lerp(-280, -90, gridGlide)
-        : lerp(-280, -20, gridGlide);
-      // Clean editorial 3D angle (-19 deg X pitch, +11 deg Y yaw, +26 deg CCW roll) so portrait cards stay crisp & bold
+        ? lerp(-280, -100, gridGlide)
+        : lerp(-280, -35, gridGlide);
+      // Sloped 3D tabletop perspective (-36 deg X pitch toward surface, +14 deg Y yaw, +30 deg CCW roll)
       const qGrid = mulQuat(
-        quatFromRotVec([-0.34, 0.20, 0]),
-        quatFromRotVec([0, 0, 0.46]),
+        quatFromRotVec([-0.62, 0.24, 0]),
+        quatFromRotVec([0, 0, 0.52]),
       );
 
       const out: DrawCard[] = [];
@@ -2269,18 +2269,18 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
               )
             : qGrid;
 
-        // Wavy S-curve Quadratic Bezier arch lifting from the front of the cylinder and sweeping gracefully into the left grid
+        // Flat-gliding wavy Quadratic Bezier halo arching cleanly above the cylinder toward Contact and into the sloped grid
         const peelArc = Math.sin(uPeel * Math.PI);
         const peelWave = Math.sin(uPeel * Math.PI * 2);
-        const ctrlX = lerp(posGather[0], gridPos[0], 0.48) + vw * 0.05 + peelWave * 30;
+        const ctrlX = lerp(posGather[0], gridPos[0], 0.42) + vw * 0.06 + peelWave * 28;
         const ctrlY =
           clamp(
-            Math.max(posGather[1], gridPos[1]) + vh * 0.14,
-            vh * 0.12,
-            vh * 0.26,
+            Math.max(posGather[1], gridPos[1]) + vh * 0.15,
+            vh * 0.15,
+            vh * 0.28,
           ) +
-          peelWave * 20;
-        const ctrlZ = lerp(posGather[2], gridPos[2], 0.45) + 45;
+          peelWave * 18;
+        const ctrlZ = Math.min(posGather[2], gridPos[2]) - 35;
 
         const invP = 1 - uPeel;
         const basePos: Vec3 = [
@@ -2295,17 +2295,17 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
             uPeel * uPeel * gridPos[2],
         ];
 
-        // 2-stage wavy ribbon orientation from front cylinder into the crisp diagonal grid
+        // 2-stage flat-sloped wavy canopy orientation so flying cards lay nearly horizontal like floating paper sheets
         const qCanopy = mulQuat(
-          quatFromRotVec([-0.62, 0.12 + 0.18 * peelWave, 0]),
-          quatFromRotVec([0, 0, 0.36]),
+          quatFromRotVec([-1.08, 0.14 + 0.22 * peelWave, 0]),
+          quatFromRotVec([0, 0, 0.44]),
         );
         const qBase =
           uPeel <= 1e-4
             ? qGather
-            : uPeel < 0.45
-              ? slerpQuat(qGather, qCanopy, smootherstep(0, 0.45, uPeel))
-              : slerpQuat(qCanopy, qGridWave, smootherstep(0.45, 1.0, uPeel));
+            : uPeel < 0.44
+              ? slerpQuat(qGather, qCanopy, smootherstep(0, 0.44, uPeel))
+              : slerpQuat(qCanopy, qGridWave, smootherstep(0.44, 1.0, uPeel));
 
         // Taper spring XY offset cleanly to 0 in cylinder & grid so structured layouts never scatter
         const camZ = Math.max(10, FOCAL_V - basePos[2]);
