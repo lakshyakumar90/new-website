@@ -2161,14 +2161,21 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         return preRot + peelRot;
       };
 
+      // Continuous ease-out left glide (0.42 -> 0.78) shared by BOTH the cylinder and the scattered rows:
+      // avoids smootherstep's dead-zone stall + sudden late jump so the ring and rows drift smoothly left together from Row 2 onward
+      const evalLeftGlide = (p: number) => {
+        const t = clamp((p - 0.42) / 0.36, 0, 1);
+        return 1 - Math.pow(1 - t, 1.35);
+      };
+
       // Higher-placed, bottom-tilted carousel: zooms noticeably as Row 1 arrives (0.38 -> 0.72),
-      // and glides decisively left in sync with the rows (0.46 -> 0.74) so by Row 3-4 the remaining stack sits center-left like Premotio
+      // and glides continuously left in lockstep with the rows (0.42 -> 0.78) so by Row 3-4 the remaining stack sits center-left like Premotio
       const evalCylFrame = (p: number) => {
         const approach = smootherstep(0.38, 0.72, p);
-        const leftSync = smootherstep(0.46, 0.74, p);
+        const leftSync = evalLeftGlide(p);
         const tiltX = lerp(0.20, 0.32, approach);
         const r = clamp(Math.min(vw, vh) * lerp(0.25, 0.31, approach), 145, 300);
-        const cx = vw < 768 ? 0 : lerp(0, -vw * 0.14, leftSync);
+        const cx = vw < 768 ? 0 : lerp(0, -vw * 0.22, leftSync);
         const cy = lerp(0.0, -vh * 0.07, approach);
         const cz = lerp(-140, 165, approach);
         const sc =
@@ -2179,20 +2186,20 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         return { r, cx, cy, cz, sc, rot, tiltX };
       };
 
-      // Straight sine-wave rows stay centered while Row 1 & Row 2 form, then glide smoothly left in sync with the circle (0.46 -> 0.76)
-      // so Rows 3-4 reach the left edge right on cue while final tabletop still covers >55% width; wave calms to 0 as right panel enters!
+      // Straight sine-wave rows glide continuously left in lockstep with the circle (0.42 -> 0.78)
+      // so Rows 3-4 reach the left edge smoothly without a sudden late shift, while the settled tabletop still covers >50% width behind the panel
       const isMobile = vw < 768;
-      const gridGlide = smootherstep(0.46, 0.76, pScroll);
+      const gridGlide = evalLeftGlide(pScroll);
       const tidalEnv =
         smootherstep(0.38, 0.46, pScroll) * (1 - smootherstep(0.76, 0.85, pScroll));
       const gridScale = isMobile
-        ? lerp(0.52, 0.86, gridGlide)
-        : lerp(0.62, 1.08, gridGlide);
+        ? lerp(0.52, 0.88, gridGlide)
+        : lerp(0.64, 1.18, gridGlide);
       const gridStepX = cardSize * gridScale * CARD_ASPECT * 1.15;
       const gridStepY = cardSize * gridScale * 1.14;
       const gridCenterX = isMobile
-        ? lerp(vw * 0.02, -vw * 0.04, gridGlide)
-        : lerp(vw * 0.02, -vw * 0.165, gridGlide);
+        ? lerp(vw * 0.01, -vw * 0.04, gridGlide)
+        : lerp(vw * 0.01, -vw * 0.135, gridGlide);
       const gridCenterY = isMobile
         ? lerp(vh * 0.18, vh * 0.04, gridGlide)
         : lerp(vh * 0.18, vh * 0.04, gridGlide);
@@ -2200,7 +2207,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         ? lerp(-240, -100, gridGlide)
         : lerp(-240, -55, gridGlide);
       // Truly sapaat (laid-back flat tabletop: -58 deg -> -54 deg X pitch), straight horizontal rows early -> diagonal left grid
-      const gridRoll = lerp(0.10, 0.50, gridGlide);
+      const gridRoll = lerp(0.10, 0.44, gridGlide);
       const gridPitch = lerp(-1.02, -0.94, gridGlide);
       const gridYaw = lerp(0.08, 0.22, gridGlide);
       const qGrid = mulQuat(
