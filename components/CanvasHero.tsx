@@ -2040,15 +2040,14 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       const totalCards = ordered.length;
       const rows = Math.ceil(totalCards / cols);
 
-      // Order grid cells diagonally from top-left (earliest peel) to bottom-right foreground (last peel)
-      const gridCells: { col: number; row: number; diag: number }[] = [];
+      // Fill top row right-to-left directly above the cylinder, then subsequent rows as the grid glides leftward
+      const gridCells: { col: number; row: number }[] = [];
       for (let row = 0; row < rows; row++) {
-        for (let col = 0; col < cols; col++) {
+        for (let col = cols - 1; col >= 0; col--) {
           if (gridCells.length >= totalCards) break;
-          gridCells.push({ col, row, diag: row + col * 0.65 });
+          gridCells.push({ col, row });
         }
       }
-      gridCells.sort((a, b) => a.diag - b.diag || a.row - b.row);
 
       for (let order = 0; order < totalCards; order++) {
         const { c: card, distToGate } = ordered[order];
@@ -2158,27 +2157,37 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       // Compact initial carousel that smoothly approaches & grows larger in parallel with rotation & scattering
       const evalCylFrame = (p: number) => {
         const approach = smootherstep(0.34, 0.78, p);
-        const tiltX = lerp(0.16, 0.25, approach);
-        const r = clamp(Math.min(vw, vh) * lerp(0.275, 0.375, approach), 155, 385);
-        const cx = vw < 768 ? 0 : lerp(0, vw * 0.05, approach);
-        const cy = lerp(0, -vh * 0.06, approach);
-        const cz = lerp(-155, 135, approach);
+        const tiltX = lerp(0.29, 0.34, approach);
+        const r = clamp(Math.min(vw, vh) * lerp(0.265, 0.37, approach), 150, 380);
+        const cx = vw < 768 ? 0 : lerp(0, vw * 0.045, approach);
+        const cy = lerp(-vh * 0.03, -vh * 0.09, approach);
+        const cz = lerp(-165, 130, approach);
         const sc =
           vw < 700
-            ? lerp(0.56, 0.78, approach)
-            : lerp(0.66, 0.94, approach);
+            ? lerp(0.55, 0.76, approach)
+            : lerp(0.64, 0.92, approach);
         const rot = evalCylRot(p);
         return { r, cx, cy, cz, sc, rot, tiltX };
       };
 
-      // Deeply pitched 3D tabletop diagonal grid extending naturally behind the sliding right-half panel
+      // The entire 3D diagonal grid assembles right above center/right of the cylinder (small/recessed),
+      // then glides smoothly LEFTWARD and grows closer in parallel with cylinder rotation & approach!
       const isMobile = vw < 768;
-      const gridScale = isMobile ? 0.55 : 0.75;
+      const gridGlide = smootherstep(0.36, 0.92, pScroll);
+      const gridScale = isMobile
+        ? lerp(0.42, 0.55, gridGlide)
+        : lerp(0.52, 0.75, gridGlide);
       const gridStepX = cardSize * gridScale * CARD_ASPECT * 1.12;
       const gridStepY = cardSize * gridScale * 1.09;
-      const gridCenterX = isMobile ? 0 : -vw * 0.275;
-      const gridCenterY = isMobile ? vh * 0.06 : -vh * 0.02;
-      const gridCenterZ = isMobile ? -140 : -35;
+      const gridCenterX = isMobile
+        ? 0
+        : lerp(vw * 0.02, -vw * 0.275, gridGlide);
+      const gridCenterY = isMobile
+        ? lerp(vh * 0.16, vh * 0.06, gridGlide)
+        : lerp(vh * 0.06, -vh * 0.02, gridGlide);
+      const gridCenterZ = isMobile
+        ? lerp(-360, -140, gridGlide)
+        : lerp(-380, -35, gridGlide);
       // Tabletop 3D perspective: CCW +Z roll (~30 deg) pitched back -38 deg around X with subtle +Y yaw
       const qGrid = mulQuat(
         quatFromRotVec([-0.66, 0.16, 0]),
@@ -2216,7 +2225,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           cf.cy - rz * sinTilt,
           cf.cz + rz * cosTilt,
         ];
-        const qCyl = mulQuat(qTilt, quatFromRotVec([0, theta + Math.PI / 2, 0]));
+        const qCyl = mulQuat(qTilt, mulQuat(quatFromRotVec([0, theta + Math.PI / 2, 0]), quatFromRotVec([0, 0, 0.16])));
 
         // Smooth magnetic swoop from frozen portal (or far outer edge) into cylinder slot
         const gatherArc = Math.sin(uGather * Math.PI);
@@ -2244,15 +2253,15 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         // Low-altitude, viewport-clamped Quadratic Bezier canopy sweep from back-right over cylinder into left grid
         const peelArc = Math.sin(uPeel * Math.PI);
         const peelWave = Math.sin(uPeel * Math.PI * 2);
-        const ctrlX = lerp(posGather[0], gridPos[0], 0.24) + vw * 0.14;
+        const ctrlX = lerp(posGather[0], gridPos[0], 0.42) + vw * 0.04;
         const ctrlY =
           clamp(
-            Math.max(posGather[1], gridPos[1]) + vh * 0.13,
-            vh * 0.16,
+            Math.max(posGather[1], gridPos[1]) + vh * 0.08,
+            vh * 0.12,
             vh * 0.28,
           ) +
-          peelWave * 16;
-        const ctrlZ = Math.max(posGather[2], gridPos[2]) + 85;
+          peelWave * 12;
+        const ctrlZ = lerp(posGather[2], gridPos[2], 0.5) + 55;
 
         const invP = 1 - uPeel;
         const basePos: Vec3 = [
