@@ -1501,6 +1501,10 @@ type ChoreoCard = {
   aero: AeroState | null;
   smooth: PaperSmooth | null;
   hoverLift: number;
+  offset: { x: Spring1D; y: Spring1D };
+  turn: { x: Spring1D; y: Spring1D; z: Spring1D };
+  felt: Vec2;
+  thrown: number;
 };
 
 type RenderCard = {
@@ -1829,16 +1833,16 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         gatherOpen;
       const cylZ = lerp(-440, 110, approach);
       const cylScale =
-        vw < 700 ? lerp(0.46, 0.68, approach) : lerp(0.54, 0.88, approach);
+        vw < 700 ? lerp(0.42, 0.58, approach) : lerp(0.48, 0.72, approach);
       const cylCenterX =
         vw < 768 ? 0 : lerp(0, vw * 0.04, smootherstep(0.38, 0.78, pVal));
       const cylCenterY = lerp(-vh * 0.02, -vh * 0.10, approach);
       const cylPitch = quatFromEulerXYZ(0.28, 0, 0);
 
-      // Synchronize cylinder spin so card `slotIndex` reaches LAUNCH_ANGLE (+0.48π, right side)
-      // at exact pVal === card.peelStart, with idle drift fading out cleanly before peel begins
+      // Continuous live rolodex rotation (0.28 rad/s) while forming/idle in cylinder,
+      // blending smoothly into scroll-driven right-side peel rotation across p = 0.28 -> 0.42
       const idleSpin =
-        idleTime * 0.03 * (1 - smootherstep(0.20, PEEL_START_MIN, pVal));
+        idleTime * 0.28 * (1 - smootherstep(0.28, 0.42, pVal));
       const spinTurn = ((count - 1) / Math.max(count, 1)) * Math.PI * 2;
       const cylSpin =
         ((pVal - PEEL_START_MIN) / PEEL_SPAN) * spinTurn + idleSpin;
@@ -1895,6 +1899,10 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           aero: null,
           smooth: null,
           hoverLift: 0,
+          offset: { x: { x: 0, v: 0 }, y: { x: 0, v: 0 } },
+          turn: { x: { x: 0, v: 0 }, y: { x: 0, v: 0 }, z: { x: 0, v: 0 } },
+          felt: [0, 0],
+          thrown: 0,
         });
       }
       return list;
@@ -2014,11 +2022,11 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           maxDepth > minDepth ? (maxDepth - lc.depth) / (maxDepth - minDepth) : 0.5;
         const outerNorm = clamp(radNorm * 0.6 + depthFar * 0.4, 0, 1);
 
-        // Outermost/farthest cards move first (0.01 -> 0.11); inner cards follow smoothly (0.09 -> 0.21)
+        // Outermost/farthest cards move first (0.02 -> 0.14); inner cards follow smoothly (0.10 -> 0.22)
         if (outerNorm >= 0.5) {
-          card.dynamicGatherStart = lerp(0.01, 0.11, (1 - outerNorm) * 2);
+          card.dynamicGatherStart = lerp(0.02, 0.14, (1 - outerNorm) * 2);
         } else {
-          card.dynamicGatherStart = lerp(0.09, 0.21, (0.5 - outerNorm) * 2);
+          card.dynamicGatherStart = lerp(0.10, 0.22, (0.5 - outerNorm) * 2);
         }
       }
 
@@ -2086,18 +2094,27 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       const rows = Math.ceil(count / cols);
       const sc = frameScale(frame);
 
-      // Stage 4: Large, readable diagonal isometric grid syncing smoothly with the right-side white panel (0.76 -> 0.91)
+      // Stage 4: Compact, steeply tilted diagonal isometric grid fitting ~4-5 cols in the left 50%
       const panelExpand = smootherstep(0.76, 0.91, p);
-      const gridQ = quatFromEulerXYZ(-0.56, 0.32, 0.52);
-      const gridScale = vw < 700 ? 0.66 : 0.90;
-      const stepX = cardSize * gridScale * CARD_ASPECT * 1.07;
-      const stepY = cardSize * gridScale * 1.06;
-      const gridCenterX = vw < 768 ? 0 : lerp(-vw * 0.12, -vw * 0.24, panelExpand);
-      const gridCenterY = vw < 768 ? vh * 0.12 : vh * 0.02;
-      const gridCenterZ = vw < 768 ? -140 : 75;
+      const gridQ = quatFromEulerXYZ(-0.78, 0.40, 0.56);
+      const gridScale = vw < 700 ? 0.46 : 0.58;
+      const stepX = cardSize * gridScale * CARD_ASPECT * 1.06;
+      const stepY = cardSize * gridScale * 1.05;
+      const gridCenterX = vw < 768 ? 0 : lerp(-vw * 0.16, -vw * 0.27, panelExpand);
+      const gridCenterY = vw < 768 ? vh * 0.06 : -vh * 0.02;
+      const gridCenterZ = vw < 768 ? -220 : -130;
       const gridNormal = rotateByQuat(gridQ, [0, 0, 1]);
 
       const cornerRadius = 0.04 * smootherstep(0.10, 0.42, p);
+      const pushRadius = Math.max(
+        PUSH_RADIUS_MIN,
+        PUSH_RADIUS_FRAC * Math.min(vw, vh),
+      );
+      const stepDt = clamp(dt, 0, MAX_DT);
+      const feltBlend = stepDt > 0 ? 1 - Math.exp(-stepDt * 8) : 0;
+      const hoverAlpha = stepDt > 0 ? 1 - Math.exp(-stepDt * 10) : 0;
+      const kTurn = TURN_OMEGA * TURN_OMEGA;
+      const softClip = (v: number) => TURN_LIMIT * Math.tanh(v / TURN_LIMIT);
       const out: RenderCard[] = [];
 
       for (let i = 0; i < count; i++) {
@@ -2122,34 +2139,12 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           0,
         ];
         const rotGrid = rotateByQuat(gridQ, localGrid);
-        const waveOffset = Math.sin(wavePhase) * 24 * settleRipple;
-        let gridPos: Vec3 = [
+        const waveOffset = Math.sin(wavePhase) * 22 * settleRipple;
+        const gridPos: Vec3 = [
           gridCenterX + rotGrid[0] + gridNormal[0] * waveOffset,
           gridCenterY + rotGrid[1] + gridNormal[1] * waveOffset,
           gridCenterZ + rotGrid[2] + gridNormal[2] * waveOffset,
         ];
-
-        // Subtle pointer hover lift in the settled grid (clean Z-lift, zero extra hover warp)
-        let hoverTarget = 0;
-        if (pointer.active && p > 0.74) {
-          const camZ = Math.max(10, FOCAL_V - gridPos[2]);
-          const sx = vw * 0.5 + (gridPos[0] * FOCAL_V) / camZ;
-          const sy = vh * 0.5 - (gridPos[1] * FOCAL_V) / camZ;
-          const dist = Math.hypot(pointer.x - sx, pointer.y - sy);
-          const hoverR = 140 * sc;
-          if (dist < hoverR) {
-            hoverTarget = (1 - dist / hoverR) ** 2 * smootherstep(0.74, 0.9, p);
-          }
-        }
-        const hoverAlpha = 1 - Math.exp(-Math.max(dt, 0.008) * 10);
-        card.hoverLift += (hoverTarget - card.hoverLift) * hoverAlpha;
-        if (card.hoverLift > 0.001) {
-          gridPos = [
-            gridPos[0] + gridNormal[0] * card.hoverLift * 22,
-            gridPos[1] + gridNormal[1] * card.hoverLift * 22,
-            gridPos[2] + gridNormal[2] * card.hoverLift * 22,
-          ];
-        }
 
         const cardGridQ =
           settleRipple > 1e-4
@@ -2163,7 +2158,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
               )
             : gridQ;
 
-        // 3) Fixed Right-Side Tangent Peel (Stage 3, 100% symmetric on reverse scroll)
+        // 3) Fixed Right-Side Tangent Peel (Stage 3, 100% inside viewport & symmetric on reverse scroll)
         let choreoPos: Vec3;
         let choreoQ: Quat;
         let choreoScale: number;
@@ -2179,11 +2174,22 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         } else {
           // Deterministic right-side launch pose at exact p = card.peelStart (angle === LAUNCH_ANGLE)
           const launch = evalCylinderPose(i, count, card.peelStart, 0);
-          const launchPos = launch.pos;
-          const launchQ = launch.q;
-          const ctrlX = lerp(launchPos[0], gridPos[0], 0.38) + vw * 0.08;
-          const ctrlY = Math.max(launchPos[1], gridPos[1]) + vh * 0.26;
-          const ctrlZ = lerp(launchPos[2], gridPos[2], 0.45) + 40;
+          // Blend seamlessly out of live spinning cylinder over initial 12% of peel so detachment never pops
+          const detachBlend = smootherstep(0.0, 0.12, uPeel);
+          const launchPos: Vec3 = [
+            lerp(cyl.pos[0], launch.pos[0], detachBlend),
+            lerp(cyl.pos[1], launch.pos[1], detachBlend),
+            lerp(cyl.pos[2], launch.pos[2], detachBlend),
+          ];
+          const launchQ = slerpQuat(cyl.q, launch.q, detachBlend);
+
+          const maxSafeY = vh * 0.24;
+          const ctrlX = lerp(launchPos[0], gridPos[0], 0.44) + vw * 0.04;
+          const ctrlY = Math.min(
+            Math.max(launchPos[1], gridPos[1]) + vh * 0.09,
+            maxSafeY,
+          );
+          const ctrlZ = lerp(launchPos[2], gridPos[2], 0.5) - 20;
           const omt = 1 - uPeel;
           choreoPos = [
             omt * omt * launchPos[0] + 2 * omt * uPeel * ctrlX + uPeel * uPeel * gridPos[0],
@@ -2192,13 +2198,13 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           ];
           const bankQ = quatFromEulerXYZ(-0.18 * arcWave, 0.14 * arcWave, 0.24 * arcWave);
           choreoQ = mulQuat(bankQ, slerpQuat(launchQ, cardGridQ, uPeel));
-          choreoScale = lerp(launch.scale, gridScale, uPeel) + arcWave * 0.14;
+          choreoScale = lerp(launch.scale, gridScale, uPeel) * (1 - 0.06 * arcWave);
         }
 
-        // 4) Non-Crossing Outer-Inward Gather (Stage 0 <-> Stage 1)
+        // 4) Non-Crossing Outer-Inward Gather (Stage 0 <-> Stage 1, unhurried 0.28 duration)
         const uGather = smootherstep(
           card.dynamicGatherStart,
-          card.dynamicGatherStart + 0.24,
+          card.dynamicGatherStart + 0.28,
           p,
         );
         const gatherArc = Math.sin(Math.PI * uGather);
@@ -2269,7 +2275,86 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           }
         }
 
-        // Velocity-driven aero spring physics + expressive concave peel scoop + wavy row settling
+        // 5) Full Portal-Style Interactive Hover Physics across Cylinder, Peel & Grid
+        const camZBase = Math.max(10, FOCAL_V - finalPos[2]);
+        const sx = vw * 0.5 + (finalPos[0] * FOCAL_V) / camZBase;
+        const sy = vh * 0.5 - (finalPos[1] * FOCAL_V) / camZBase;
+        const stageWeight = lerp(0.35, 0.92, uPeel) * smootherstep(0.05, 0.25, uGather);
+
+        if (stepDt > 0 && !reduced) {
+          const f = pointerForce({ x: sx, y: sy }, pushRadius, pointer);
+          card.felt[0] += (f.fx * stageWeight - card.felt[0]) * feltBlend;
+          card.felt[1] += (f.fy * stageWeight - card.felt[1]) * feltBlend;
+          const [fx, fy] = card.felt;
+
+          card.offset.x = stepSpring(card.offset.x, fx, stepDt);
+          card.offset.y = stepSpring(card.offset.y, fy, stepDt);
+
+          const offSpeed = Math.hypot(card.offset.x.v, card.offset.y.v);
+          const offEnergy = Math.hypot(
+            offSpeed,
+            0.6 * SPRING_OMEGA * Math.hypot(card.offset.x.x, card.offset.y.x),
+          );
+          const thrownTarget = smoothstep(0, 480, offEnergy) * stageWeight;
+          card.thrown +=
+            (thrownTarget - card.thrown) *
+            (1 - Math.exp(-stepDt * (thrownTarget > card.thrown ? 6 : 2.5)));
+
+          const torqueZ = (sx - pointer.x) * fy - (sy - pointer.y) * fx;
+          const tx = -(card.offset.y.v * 0.003 + fy * 0.0008);
+          const ty = -(card.offset.x.v * 0.003 + fx * 0.0008);
+          card.turn.x = stepSpring(
+            card.turn.x,
+            kTurn * stageWeight * softClip(tx),
+            stepDt,
+            TURN_OMEGA,
+            TURN_ZETA,
+          );
+          card.turn.y = stepSpring(
+            card.turn.y,
+            kTurn * stageWeight * softClip(ty),
+            stepDt,
+            TURN_OMEGA,
+            TURN_ZETA,
+          );
+          card.turn.z = stepSpring(
+            card.turn.z,
+            kTurn * stageWeight * softClip(-torqueZ * 9e-6),
+            stepDt,
+            TURN_OMEGA,
+            TURN_ZETA,
+          );
+
+          let hoverTarget = 0;
+          if (pointer.active) {
+            const dist = Math.hypot(pointer.x - sx, pointer.y - sy);
+            const hoverR = 145 * sc;
+            if (dist < hoverR) {
+              hoverTarget = (1 - dist / hoverR) ** 2 * stageWeight;
+            }
+          }
+          card.hoverLift += (hoverTarget - card.hoverLift) * hoverAlpha;
+        }
+
+        // Apply spring XY push, normal Z-lift, and reactive 3D pitch/yaw/roll tilt
+        const invM = camZBase / FOCAL_V;
+        const cardNormal = rotateByQuat(finalQ, [0, 0, 1]);
+        finalPos = [
+          finalPos[0] + card.offset.x.x * invM + cardNormal[0] * card.hoverLift * 24,
+          finalPos[1] - card.offset.y.x * invM + cardNormal[1] * card.hoverLift * 24,
+          finalPos[2] + cardNormal[2] * card.hoverLift * 24,
+        ];
+        if (
+          Math.abs(card.turn.x.x) + Math.abs(card.turn.y.x) + Math.abs(card.turn.z.x) >
+          1e-4
+        ) {
+          finalQ = mulQuat(
+            finalQ,
+            quatFromEulerXYZ(card.turn.x.x, card.turn.y.x, card.turn.z.x),
+          );
+        }
+
+        // Velocity-driven aero spring physics + expressive concave peel scoop + live curvy grid feel
         card.aero = stepAero(card.aero, finalPos, finalQ, dt);
         const aeroBlend = paired ? smootherstep(0.0, 0.25, uGather) : 1;
         let targetBend = paired
@@ -2290,18 +2375,23 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           targetBend = clamp(targetBend, -0.28, 0.28);
         }
 
-        // Concave paper scoop in peel flight + traveling row wave scoop while populating grid
+        // Pronounced concave paper scoop in peel flight
         if (arcWave > 1e-4) {
-          targetBend += 0.78 * arcWave;
-          targetFlutter += 0.024 * arcWave;
-          targetAxis = lerp(targetAxis, lerp(0.0, 0.28, arcWave), arcWave * 0.85);
+          targetBend += 0.95 * arcWave;
+          targetFlutter += 0.030 * arcWave;
+          targetAxis = lerp(targetAxis, 0.25, arcWave * 0.9);
         }
-        const rowWaveBend =
-          0.22 * Math.sin(wavePhase) * settleRipple +
-          0.14 * (1 - smootherstep(0.85, 0.98, p)) * smootherstep(0.4, 0.9, uPeel);
-        if (Math.abs(rowWaveBend) > 1e-4) {
-          targetBend += rowWaveBend;
-        }
+
+        // Traveling distribution wave + gentle permanent living paper curve in the tilted grid + hover curl
+        const gridAlive = smootherstep(0.55, 1.0, uPeel);
+        const livingCurve =
+          (0.11 +
+            0.05 *
+              Math.sin(choreoTime * 1.1 + card.row * 0.75 + card.col * 0.55)) *
+          gridAlive;
+        const rowWaveBend = 0.26 * Math.sin(wavePhase) * settleRipple + livingCurve;
+        targetBend += rowWaveBend + card.thrown * 0.38;
+        targetFlutter += 0.009 * gridAlive + card.thrown * 0.018;
 
         const [cBend, cFlutter] = clampCurvature(
           targetBend,
@@ -2819,7 +2909,12 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           if (dt > 0) {
             const dampRate = targetScrollP <= 0.003 ? 12.0 : 4.8;
             const sAlpha = 1 - Math.exp(-dt * dampRate);
-            smoothScrollP += (targetScrollP - smoothScrollP) * sAlpha;
+            const maxStep = (targetScrollP <= 0.003 ? 1.4 : 0.52) * dt;
+            smoothScrollP += clamp(
+              (targetScrollP - smoothScrollP) * sAlpha,
+              -maxStep,
+              maxStep,
+            );
             if (targetScrollP <= 0.002 && smoothScrollP < 0.006) {
               smoothScrollP = 0;
             } else if (Math.abs(targetScrollP - smoothScrollP) < 1e-4) {
@@ -2841,6 +2936,11 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
                 c.pairedPose = null;
                 c.aero = null;
                 c.smooth = null;
+                c.hoverLift = 0;
+                c.offset = { x: { x: 0, v: 0 }, y: { x: 0, v: 0 } };
+                c.turn = { x: { x: 0, v: 0 }, y: { x: 0, v: 0 }, z: { x: 0, v: 0 } };
+                c.felt = [0, 0];
+                c.thrown = 0;
               }
             }
             if (returningToTop) {
