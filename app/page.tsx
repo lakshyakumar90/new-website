@@ -14,22 +14,52 @@ const smootherstep = (e0: number, e1: number, x: number) => {
 // Pure scroll-scrubbed bouncy & vertically-stretched bottom-up reveal (100% reversible on scroll)
 function bouncyRevealStyle(scrollP: number, start: number, span: number) {
   const t = clamp01((scrollP - start) / span);
-  // Ease-out back curve for subtle upward overshoot (-6.5%) before settling to 0%
   const ease = 1 - Math.pow(1 - t, 3);
   const bounce = Math.sin(t * Math.PI) * (1 - t) * 14;
-  const yPct = (1 - ease) * 115 - bounce;
-  // Vertically stretched as it shoots out of the bottom mask, slight squash at bounce peak, settles to 1.0
+  const yPct = (1 - ease) * 110 - bounce;
   const stretch =
-    (1 - smootherstep(0, 0.72, t)) * 0.42 -
-    Math.sin(clamp01((t - 0.55) / 0.45) * Math.PI) * 0.06;
+    (1 - smootherstep(0, 0.72, t)) * 0.38 -
+    Math.sin(clamp01((t - 0.55) / 0.45) * Math.PI) * 0.05;
   const scaleY = 1 + stretch;
-  const opacity = smootherstep(0, 0.32, t);
+  const opacity = smootherstep(0, 0.45, t);
   return {
     opacity,
     transformOrigin: "50% 100%",
     transform: `translate3d(0, ${yPct.toFixed(2)}%, 0) scaleY(${scaleY.toFixed(3)})`,
     willChange: "transform, opacity" as const,
   };
+}
+
+// Per-character left-to-right staggered scroll-scrubbed wave (matches Premotio's Start with / the good / part)
+function BouncyWaveLine({
+  text,
+  scrollP,
+  start,
+  charStep = 0.0045,
+  charSpan = 0.05,
+}: {
+  text: string;
+  scrollP: number;
+  start: number;
+  charStep?: number;
+  charSpan?: number;
+}) {
+  return (
+    <span className="block overflow-hidden pb-[0.14em] -mb-[0.08em]">
+      {Array.from(text).map((ch, idx) => {
+        const display = ch === " " ? " " : ch;
+        return (
+          <span
+            key={idx}
+            className="inline-block"
+            style={bouncyRevealStyle(scrollP, start + idx * charStep, charSpan)}
+          >
+            {display}
+          </span>
+        );
+      })}
+    </span>
+  );
 }
 
 function RollNavLink({ label, href }: { label: string; href: string }) {
@@ -72,15 +102,13 @@ export default function Home() {
     }
   }, []);
 
-  // Right-half panel enters ONLY after every card is 100% settled (cards settle by 0.74; panel slides in 0.81 -> 0.88)
-  const curtainP = smootherstep(0.81, 0.88, scrollP);
-  const line1Style = bouncyRevealStyle(scrollP, 0.87, 0.055);
-  const line2Style = bouncyRevealStyle(scrollP, 0.89, 0.055);
-  const line3Style = bouncyRevealStyle(scrollP, 0.91, 0.055);
-  const copy1Style = bouncyRevealStyle(scrollP, 0.925, 0.05);
-  const copy2Style = bouncyRevealStyle(scrollP, 0.935, 0.05);
-  const ctaStyle = bouncyRevealStyle(scrollP, 0.945, 0.05);
-  const ctaReady = scrollP > 0.96;
+  // Right-half curtain glides in right as the final 2-3 cards finish settling (0.72 -> 0.82),
+  // seamlessly overlapping with the per-character wave headline reveal (0.76 -> 0.94) just like Premotio!
+  const curtainP = smootherstep(0.72, 0.82, scrollP);
+  const copy1Style = bouncyRevealStyle(scrollP, 0.88, 0.055);
+  const copy2Style = bouncyRevealStyle(scrollP, 0.905, 0.055);
+  const ctaStyle = bouncyRevealStyle(scrollP, 0.93, 0.055);
+  const ctaReady = scrollP > 0.95;
 
   return (
     <main className="relative h-[720vh] w-full bg-[#f5f5f7] text-[#1d1d1f]">
@@ -102,21 +130,9 @@ export default function Home() {
           />
           <div className="mx-auto w-full max-w-lg">
             <h1 className="text-[clamp(2.75rem,5.2vw,4.6rem)] font-medium leading-[1.05] tracking-[-0.035em] text-[#111113]">
-              <span className="block overflow-hidden pb-[0.14em] -mb-[0.08em]">
-                <span className="block" style={line1Style}>
-                  Start with
-                </span>
-              </span>
-              <span className="block overflow-hidden pb-[0.14em] -mb-[0.08em]">
-                <span className="block" style={line2Style}>
-                  the good
-                </span>
-              </span>
-              <span className="block overflow-hidden pb-[0.16em] -mb-[0.08em]">
-                <span className="block" style={line3Style}>
-                  part
-                </span>
-              </span>
+              <BouncyWaveLine text="Start with" scrollP={scrollP} start={0.76} />
+              <BouncyWaveLine text="the good" scrollP={scrollP} start={0.81} />
+              <BouncyWaveLine text="part" scrollP={scrollP} start={0.855} />
             </h1>
 
             <div className="mt-10 grid grid-cols-1 gap-6 text-[15px] leading-[1.55] text-[#55555b] sm:mt-14 sm:grid-cols-2 sm:gap-8">

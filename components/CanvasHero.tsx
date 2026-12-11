@@ -1543,6 +1543,7 @@ type DrawCard = {
   alpha: number;
   depth: number;
   layer?: number;
+  peelOrder?: number;
   tube: [number, number, number, number];
   way: [number, number, number, number];
 };
@@ -1864,7 +1865,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         return { s, p, baseX, baseY, az, dist };
       });
 
-      const slotCount = Math.max(vw < 700 ? 20 : 30, rawEntries.length);
+      const slotCount = Math.max(vw < 700 ? 20 : 36, rawEntries.length);
       const slotAngles = Array.from(
         { length: slotCount },
         (_, i) => (i / slotCount) * Math.PI * 2,
@@ -2027,7 +2028,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       // Every card rotates around the cylinder and releases at the EXACT SAME back-right gate (GATE_THETA = 2.20 rad)
       // During peel (p = 0.38 -> 0.72), cylRot advances by a full 2*PI so every card hits GATE_THETA at its peelStart!
       const GATE_THETA = 1.42; // sin(1.42) = +0.99 (right rim), cos(1.42) = +0.15 (front-right)
-      const PRE_PEEL_ROT = 0.45; // rotation accumulated during p = 0.19 -> 0.30 before peel begins
+      const PRE_PEEL_ROT = 0.42; // rotation accumulated during p = 0.16 -> 0.26 before peel begins
       const ordered = cards.map((c, idx) => {
         const thetaAtPeelStart = c.slotAngle + PRE_PEEL_ROT;
         const distToGate =
@@ -2037,14 +2038,15 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       });
       ordered.sort((a, b) => a.distToGate - b.distToGate);
 
-      const cols = vw < 700 ? 4 : 5;
+      const cols = vw < 700 ? 4 : 6;
       const totalCards = ordered.length;
       const rows = Math.ceil(totalCards / cols);
 
-      // Fill top row right-to-left directly above the cylinder, then subsequent rows as the grid glides leftward
+      // Fill each row LEFT-to-RIGHT so each newly peeling card lands in an open slot to the right of earlier cards,
+      // and the very last card lands cleanly at bottom-right right beside the cylinder (ZERO card-through-card crossing!)
       const gridCells: { col: number; row: number }[] = [];
       for (let row = 0; row < rows; row++) {
-        for (let col = cols - 1; col >= 0; col--) {
+        for (let col = 0; col < cols; col++) {
           if (gridCells.length >= totalCards) break;
           gridCells.push({ col, row });
         }
@@ -2054,10 +2056,9 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         const { c: card, distToGate } = ordered[order];
         const frac = distToGate / (Math.PI * 2);
         card.peelOrder = order;
-        // Exact scroll progress when this card's slot rotates into the right-side GATE_THETA
-        // Every card finishes landing by p = 0.68, leaving a clean settled beat before the right panel enters at p = 0.81!
-        card.peelStart = 0.30 + frac * 0.26;
-        card.peelDur = 0.12;
+        // Early scattering starting at p = 0.26 -> 0.64, finishing cleanly at 0.80 as the right panel begins entering
+        card.peelStart = 0.26 + frac * 0.38;
+        card.peelDur = 0.16;
         const cell = gridCells[order];
         card.gridCol = cell.col - (cols - 1) * 0.5;
         card.gridRow = cell.row - (rows - 1) * 0.5;
@@ -2148,49 +2149,49 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
     ): DrawCard[] => {
       if (!frozenCards) return [];
       // Exact rotation schedule matching peelStart:
-      // 0.19 -> 0.30: gentle initial spin (+0.45 rad)
-      // 0.30 -> 0.56: full 2*PI rotation in parallel with controlled camera approach
+      // 0.16 -> 0.26: gentle initial spin (+0.42 rad)
+      // 0.26 -> 0.64: full 2*PI rotation in parallel with controlled camera approach
       const evalCylRot = (p: number) => {
-        const preRot = smootherstep(0.19, 0.3, p) * 0.45;
-        const peelRot = clamp((p - 0.3) / 0.26, 0, 1) * Math.PI * 2;
+        const preRot = smootherstep(0.16, 0.26, p) * 0.42;
+        const peelRot = clamp((p - 0.26) / 0.38, 0, 1) * Math.PI * 2;
         return preRot + peelRot;
       };
 
       // Controlled carousel approach so foreground cards grow cleanly without ever becoming huge or clipping
       const evalCylFrame = (p: number) => {
-        const approach = smootherstep(0.28, 0.62, p);
+        const approach = smootherstep(0.24, 0.68, p);
         const tiltX = lerp(0.28, 0.32, approach);
         const r = clamp(Math.min(vw, vh) * lerp(0.25, 0.31, approach), 140, 310);
-        const cx = vw < 768 ? 0 : lerp(0, vw * 0.06, approach);
-        const cy = lerp(-vh * 0.02, -vh * 0.07, approach);
-        const cz = lerp(-150, 20, approach);
+        const cx = vw < 768 ? 0 : lerp(0, vw * 0.065, approach);
+        const cy = lerp(-vh * 0.03, -vh * 0.08, approach);
+        const cz = lerp(-155, 25, approach);
         const sc =
           vw < 700
             ? lerp(0.52, 0.66, approach)
-            : lerp(0.60, 0.76, approach);
+            : lerp(0.60, 0.78, approach);
         const rot = evalCylRot(p);
         return { r, cx, cy, cz, sc, rot, tiltX };
       };
 
-      // Bold 5x6 3D diagonal grid (3-4 large cards visible across top row) that finishes settling completely by p = 0.74
+      // Early top-arch 6x6 3D slope covering optimal width above the cylinder, then gliding smoothly left to full-bleed
       const isMobile = vw < 768;
-      const gridGlide = smootherstep(0.3, 0.72, pScroll);
+      const gridGlide = smootherstep(0.26, 0.8, pScroll);
       const tidalEnv =
-        smootherstep(0.3, 0.4, pScroll) * (1 - smootherstep(0.64, 0.74, pScroll));
+        smootherstep(0.26, 0.38, pScroll) * (1 - smootherstep(0.72, 0.82, pScroll));
       const gridScale = isMobile
-        ? lerp(0.52, 0.72, gridGlide)
-        : lerp(0.62, 1.02, gridGlide);
+        ? lerp(0.5, 0.68, gridGlide)
+        : lerp(0.56, 0.92, gridGlide);
       const gridStepX = cardSize * gridScale * CARD_ASPECT * 1.07;
       const gridStepY = cardSize * gridScale * 1.06;
       const gridCenterX = isMobile
         ? 0
-        : lerp(vw * 0.02, -vw * 0.19, gridGlide);
+        : lerp(0, -vw * 0.18, gridGlide);
       const gridCenterY = isMobile
-        ? lerp(vh * 0.14, vh * 0.06, gridGlide)
-        : lerp(vh * 0.08, vh * 0.08, gridGlide);
+        ? lerp(vh * 0.18, vh * 0.06, gridGlide)
+        : lerp(vh * 0.14, vh * 0.07, gridGlide);
       const gridCenterZ = isMobile
-        ? lerp(-340, -150, gridGlide)
-        : lerp(-360, -55, gridGlide);
+        ? lerp(-360, -150, gridGlide)
+        : lerp(-370, -55, gridGlide);
       // Steep 3D receding slope perspective (pitched back -50 deg around X, +11 deg Y yaw, +31 deg CCW roll)
       const qGrid = mulQuat(
         quatFromRotVec([-0.86, 0.20, 0]),
@@ -2398,13 +2399,14 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           alpha,
           depth: worldAt[2],
           layer:
-            uPeel >= 0.35
+            uPeel >= 0.98
               ? 0
               : uPeel > 0.001
                 ? 2
-                : Math.cos(theta) >= 0.05
+                : Math.cos(theta) >= 0.02
                   ? 3
                   : 1,
+          peelOrder: c.peelOrder,
           tube: [tubeToward, c.s, c.roll, keepTube ? size : 0],
           way: [
             Math.cos(c.angle),
@@ -2415,7 +2417,13 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         });
       }
 
-      out.sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0) || a.depth - b.depth);
+      out.sort((a, b) => {
+        const la = a.layer ?? 0;
+        const lb = b.layer ?? 0;
+        if (la !== lb) return la - lb;
+        if (la === 2) return (a.peelOrder ?? 0) - (b.peelOrder ?? 0);
+        return a.depth - b.depth;
+      });
       return out;
     };
 
