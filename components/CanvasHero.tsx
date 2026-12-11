@@ -199,10 +199,6 @@ const smoothstep = (e0: number, e1: number, x: number) => {
   const t = clamp((x - e0) / (e1 - e0), 0, 1);
   return t * t * (3 - 2 * t);
 };
-const smootherstep = (e0: number, e1: number, x: number) => {
-  const t = clamp((x - e0) / (e1 - e0), 0, 1);
-  return t * t * t * (t * (t * 6 - 15) + 10);
-};
 const wrapHalfPi = (a: number) => Math.atan2(Math.sin(2 * a), Math.cos(2 * a)) * 0.5;
 const wrapPi = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -306,23 +302,6 @@ function nlerpQuat(a: Quat, b: Quat, t: number): Quat {
     a[2] * (1 - t) + b[2] * sign * t,
     a[3] * (1 - t) + b[3] * sign * t,
   ]);
-}
-
-function slerpQuat(a: Quat, b: Quat, t: number): Quat {
-  let dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
-  const sign = dot < 0 ? -1 : 1;
-  dot = Math.abs(dot);
-  if (dot > 0.9995) return nlerpQuat(a, b, t);
-  const theta = Math.acos(clamp(dot, -1, 1));
-  const sinT = Math.sin(theta);
-  const w0 = Math.sin((1 - t) * theta) / sinT;
-  const w1 = (Math.sin(t * theta) / sinT) * sign;
-  return [
-    a[0] * w0 + b[0] * w1,
-    a[1] * w0 + b[1] * w1,
-    a[2] * w0 + b[2] * w1,
-    a[3] * w0 + b[3] * w1,
-  ];
 }
 
 function critDamp(val: number, vel: number, target: number, dt: number): [number, number] {
@@ -1039,12 +1018,15 @@ function buildPosterAtlas(): HTMLCanvasElement {
 
 // ─── WebGL Shaders ───────────────────────────────────────────────────────────
 
-// Pass 1: Subdivided 3D Card Mesh with Torus-Tube Wrapping + Cylindrical Paper Bend + Flutter
-const CARD_VERT_SHADER = `
-precision highp float;
+// Pass 1: Subdivided 3D Card Mesh with Torus-Tube Wrapping + Cylindrical Paper Bend + Flutter + Per-Card Depth Slots
+function buildCardVertShader(isWebGL2: boolean): string {
+  const header = isWebGL2 ? "#version 300 es\n" : "";
+  const attr = isWebGL2 ? "in" : "attribute";
+  const vary = isWebGL2 ? "out" : "varying";
+  return `${header}precision highp float;
 
-attribute vec2 aPos; // [-0.5, 0.5] subdivided grid
-attribute vec2 aUv;
+${attr} vec2 aPos; // [-0.5, 0.5] subdivided grid
+${attr} vec2 aUv;
 
 uniform vec2 uViewport;
 uniform vec3 uRing;      // (R/RING_SCALE, a/RING_SCALE, FOCAL_V - FOCAL_V/RING_SCALE)
@@ -1055,10 +1037,11 @@ uniform float uSize;     // world size
 uniform vec4 uPaper;     // (bend, axis, flutter, phase)
 uniform vec4 uTube;      // (toward, along, roll, tubeSize; tubeSize <= 0 => free flight)
 uniform vec4 uWay;       // (cosHeading, -sinHeading, pushedX, pushedY)
+uniform vec2 uDepthSlot; // (slotIndex, totalSlots)
 
-varying vec2 vUv;
-varying vec3 vNormal;
-varying float vShown;
+${vary} vec2 vUv;
+${vary} vec3 vNormal;
+${vary} float vShown;
 
 vec3 turned(vec4 q, vec3 v) {
   return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
@@ -1126,31 +1109,58 @@ void main() {
   vNormal = normal;
   vShown = shown;
 
-  // Perspective camera at (0, 0, FOCAL_V) looking toward -Z
+  // Perspective camera at (0, 0, FOCAL_V) looking toward -Z with per-card depth slots
   float camZ = max(10.0, ${FOCAL_V.toFixed(1)} - world.z);
   float projX = (world.x * ${FOCAL_V.toFixed(1)}) / (camZ * (uViewport.x * 0.5));
   float projY = (world.y * ${FOCAL_V.toFixed(1)}) / (camZ * (uViewport.y * 0.5));
-  float ndcZ = clamp((camZ - 10.0) / (${(FOCAL_V * 12).toFixed(1)}) * 2.0 - 1.0, -1.0, 1.0);
+  float localFar = clamp((camZ - 10.0) / ${(FOCAL_V * 12).toFixed(1)}, 0.0, 1.0);
+  float slotZ = (uDepthSlot.y - 1.0 - uDepthSlot.x + 0.999 * localFar) / max(uDepthSlot.y, 1.0);
+  float ndcZ = clamp(slotZ * 2.0 - 1.0, -1.0, 1.0);
   gl_Position = vec4(projX, projY, ndcZ, 1.0);
 }
 `;
+}
 
-const CARD_FRAG_SHADER = `
-precision highp float;
+function buildCardFragShader(isWebGL2: boolean, hasDerivatives: boolean): string {
+  const header = isWebGL2
+    ? "#version 300 es\n"
+    : hasDerivatives
+      ? "#extension GL_OES_standard_derivatives : enable\n"
+      : "";
+  const vary = isWebGL2 ? "in" : "varying";
+  const outDecl = isWebGL2 ? "out vec4 fragColor;\n" : "";
+  const outName = isWebGL2 ? "fragColor" : "gl_FragColor";
+  const texFn = isWebGL2 ? "texture" : "texture2D";
+
+  const edgeCode =
+    isWebGL2 || hasDerivatives
+      ? `
+  vec2 pxUv = max(fwidth(vUv), vec2(1e-5));
+  vec2 distPx = min(vUv, 1.0 - vUv) / pxUv;
+  float edgePx = min(distPx.x, distPx.y);
+  float aa = smoothstep(0.0, 1.0, edgePx);
+  float rimShade = 1.0 - 0.12 * (1.0 - smoothstep(0.0, 1.4, edgePx));
+`
+      : `
+  vec2 edgeUv = min(vUv, 1.0 - vUv);
+  float edgeDist = min(edgeUv.x, edgeUv.y);
+  float aa = smoothstep(0.0, 0.008, edgeDist);
+  float rimShade = 1.0 - 0.12 * (1.0 - smoothstep(0.0, 0.015, edgeDist));
+`;
+
+  return `${header}precision highp float;
 
 uniform sampler2D uAtlas;
 uniform vec2 uAtlasOffset;
 uniform vec2 uAtlasScale;
 uniform float uShade;
-uniform float uCorner;
-uniform float uAlpha;
 
-varying vec2 vUv;
-varying vec3 vNormal;
-varying float vShown;
-
+${vary} vec2 vUv;
+${vary} vec3 vNormal;
+${vary} float vShown;
+${outDecl}
 void main() {
-  if (vShown * uAlpha < 0.004) discard;
+  if (vShown < 0.004) discard;
 
   vec2 uv = vUv;
   vec3 n = normalize(vNormal);
@@ -1160,23 +1170,18 @@ void main() {
   }
 
   vec2 atlasUv = uAtlasOffset + clamp(uv, 0.0, 1.0) * uAtlasScale;
-  vec4 col = texture2D(uAtlas, atlasUv);
-
-  // Smooth rounded-corner SDF + crisp anti-aliased hairline rim
-  vec2 pBox = abs(vUv - 0.5) - (vec2(0.5) - vec2(uCorner));
-  float sdf = length(max(pBox, 0.0)) + min(max(pBox.x, pBox.y), 0.0) - uCorner;
-  float aa = 1.0 - smoothstep(-0.012, 0.002, sdf);
-  float rimShade = 1.0 - 0.14 * smoothstep(-0.022, -0.002, sdf);
-
+  vec4 col = ${texFn}(uAtlas, atlasUv);
+${edgeCode}
   // Directional upper-left front light
   float lit = dot(n, normalize(vec3(-0.35, 0.5, 0.8)));
   float dim = 1.0 - uShade * (1.0 - smoothstep(-0.1, 0.8, lit));
 
-  float a = vShown * uAlpha * aa;
+  float a = vShown * aa;
   if (a < 0.004) discard;
-  gl_FragColor = vec4(col.rgb * rimShade * dim * a, a);
+  ${outName} = vec4(col.rgb * rimShade * dim * a, a);
 }
 `;
+}
 
 // Fullscreen Quad Vertex Shader
 const FULLSCREEN_VERT = `
@@ -1252,8 +1257,6 @@ uniform vec2 uCentre;
 uniform vec2 uRing;      // (R * dpr, a * dpr)
 uniform float uPixel;    // dpr
 uniform vec3 uPaper;
-uniform vec3 uScrollModes; // (portalWeight, ringBlurWeight, gridDofWeight)
-uniform vec3 uHover;       // (pointerX * dpr, (vh - pointerY) * dpr, hoverStrength)
 
 varying vec2 vUv;
 
@@ -1266,7 +1269,7 @@ vec4 tap(vec2 p) {
 // Smooth prismatic spectrum: warm red/amber at 0 -> green -> cool cyan/blue at 1
 vec3 spectrum(float t) {
   vec3 c = clamp(abs(mod(t * 4.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
-  return mix(vec3(1.0), c, 0.88);
+  return mix(vec3(1.0), c, 0.85);
 }
 
 float ease(float x) {
@@ -1286,12 +1289,10 @@ vec4 rays(vec2 p, vec2 dir, float reach, out vec3 cover) {
   float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   ${halfPass ? "const int MOST = 32; float apart = 1.4;" : "const int MOST = 16; float apart = 2.6;"}
   float taps = clamp(ceil(reach / (apart * uPixel)), 4.0, float(MOST));
-  vec2 perp = vec2(-dir.y, dir.x);
   for (int i = 0; i < MOST; i++) {
     if (float(i) >= taps) break;
     float t = (float(i) + grain) / taps;
-    float crossJitter = (fract(grain * 17.3 + float(i) * 0.6180339) - 0.5) * reach * 0.085;
-    vec4 c = tap(p + dir * reach * (t - 0.5) + perp * crossJitter);
+    vec4 c = tap(p + dir * reach * (t - 0.5));
     vec3 k = spectrum(t);
     colour += c.rgb * k;
     cover += c.a * k;
@@ -1308,15 +1309,11 @@ void main() {
   vec2 dir = dist > 0.0 ? c / dist : vec2(0.0);
   float shorter = min(uSize.x, uSize.y);
 
-  float portalW = uScrollModes.x;
-  float ringW = uScrollModes.y;
-  float gridW = uScrollModes.z;
-
-  // Magnifying center lens pull (fades out cleanly as cards gather into cylinder)
+  // Magnifying center lens pull
   float far0 = dist / shorter;
-  float pull = 0.20 * portalW * exp(-far0 * far0 / (2.0 * 0.42 * 0.42));
+  float pull = 0.20 * exp(-far0 * far0 / (2.0 * 0.42 * 0.42));
 
-  // Pointer fluid wake flow + curl
+  // Velocity-driven pointer fluid wake flow + curl (zero blur when pointer is stationary)
   vec2 flow = vec2(0.0);
   float curl = 0.0;
   if (uStirred > 0.5) {
@@ -1324,46 +1321,29 @@ void main() {
     flow = w.xy;
     curl = w.z;
   }
-  // Always-on soft optical & chromatic blur aura around hovered cards & surroundings
-  vec2 toCursor = p - uHover.xy;
-  float cursorDist = length(toCursor);
-  vec2 hoverDir = cursorDist > 1.0 ? toCursor / cursorDist : vec2(1.0, 0.0);
-  float hoverR = 0.145 * shorter;
-  float hoverAura = uHover.z * exp(-(cursorDist * cursorDist) / (2.0 * hoverR * hoverR));
 
   float speed = length(flow);
-  vec2 seenAt = c * (1.0 - pull) - flow * 0.011 * uPixel - hoverDir * (hoverAura * 0.010 * shorter);
+  vec2 seenAt = c * (1.0 - pull) - flow * 0.011 * uPixel;
   float d = length(seenAt);
 
-  // Dual-zone spectral smear in portal mode + subtle ring depth fringe + diagonal grid DoF
+  // Dual-zone spectral smear: center portal lip + outer viewport edge
   float x = (d - uRing.x) / max(uRing.y, 1.0);
-  float near = exp(-pow((x + 0.9) / 0.72, 2.0));
+  float near = exp(-pow((x + 1.0) / 0.6, 2.0));
   vec2 e = abs(2.0 * vUv - 1.0);
   float far = ease((max(e.x, e.y) - 0.8) / 0.2);
-  float portalReach = (uRing.y * near * 0.76 + shorter * far * 0.08) * portalW;
+  float portalReach = uRing.y * near * 0.460 + shorter * far * 0.058;
 
-  // Very subtle edge softness on cylinder so poster typography stays crisp and readable
-  float ringEdge = smoothstep(0.14, 0.40, far0);
-  float ringReach = shorter * 0.006 * ringEdge * ringW;
-
-  // Gentle tilt-shift depth-of-field on far top-left corner while foreground cards remain razor-sharp
-  float dofAxis = clamp(dot(vUv - vec2(0.38, 0.40), vec2(-0.72, 0.72)), 0.0, 1.0);
-  float dofBack = ease(smoothstep(0.26, 0.74, dofAxis));
-  float dofFarLeft = ease(smoothstep(0.24, 0.02, vUv.x) * smoothstep(0.40, 0.05, vUv.y));
-  float gridReach = shorter * (0.013 * dofBack + 0.009 * dofFarLeft) * gridW;
-
-  vec2 gridDir = normalize(vec2(-0.68, 0.73));
-  vec2 stretch = dir * (portalReach + ringReach) + gridDir * gridReach + hoverDir * (shorter * 0.032 * hoverAura);
+  vec2 stretch = dir * portalReach;
   if (speed > 1.0) {
     vec2 way = flow / speed;
-    float drawn = min(speed * 0.035, (shorter / uPixel) * 0.042) * uPixel;
+    float drawn = min(speed * 0.030, (shorter / uPixel) * 0.035) * uPixel;
     stretch += (dot(way, dir) < 0.0 ? -way : way) * drawn;
   }
   float drawnOut = length(stretch);
   vec2 way = drawnOut > 0.0 ? stretch / drawnOut : dir;
 
-  // Bright white emergence light in the center hole (portal mode only)
-  float light = portalW * exp(-pow(d / max(0.82 * (uRing.x - uRing.y), 1.0), 2.0));
+  // Bright white emergence light in the center hole
+  float light = exp(-pow(d / max(0.8 * (uRing.x - uRing.y), 1.0), 2.0));
 
   ${
     halfPass
@@ -1478,41 +1458,8 @@ function buildSubdividedPlane(segs: number) {
   };
 }
 
-export type CanvasHeroProps = {
-  onScrollProgress?: (progress: number) => void;
-};
-
-type ChoreoCard = {
-  index: number;
-  picture: number;
-  col: number;
-  row: number;
-  gatherStart: number;
-  peelStart: number;
-  smooth: PaperSmooth | null;
-  hoverLift: number;
-};
-
-type RenderCard = {
-  picture: number;
-  worldAt: Vec3;
-  q: Quat;
-  bend: number;
-  axis: number;
-  flutter: number;
-  phase: number;
-  scale: number;
-  alpha: number;
-  corner: number;
-  depth: number;
-  tube: [number, number, number, number];
-  way: [number, number, number, number];
-};
-
-export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
+export default function CanvasHero() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const progressCbRef = useRef(onScrollProgress);
-  progressCbRef.current = onScrollProgress;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -1589,7 +1536,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         toward: r.toward,
         angle: s.rail.angle,
         roll: s.rail.roll,
-        phase: s.phase + simTime * 9,
+        phase: s.phase + simTime * 7.5,
         axis: s.axis,
         pushed: [s.offset.x.x, s.offset.y.x] as Vec2,
       };
@@ -1620,11 +1567,17 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         fl.q,
       );
 
-      // Combine wind-table bend/flutter with velocity-driven aerodynamic wave
-      let bend = 1.65 * fl.press * (1 - thrown) + 1.55 * thrown;
-      let flutter = 0.058 * fl.rush + 0.055 * thrown;
+      // Combine wind-table bend/flutter with organic wave and velocity-driven aero curl
+      const organicWave =
+        Math.sin(s.phase * 1.3 + simTime * 1.65 + u * 5.2) *
+        0.42 *
+        smoothstep(0, 0.25, u);
+      let bend = (1.65 * fl.press + organicWave) * (1 - thrown) + 1.65 * thrown;
+      let flutter =
+        0.064 * Math.max(fl.rush, 0.35 * smoothstep(0, 0.25, u)) +
+        0.062 * thrown;
       let axis = s.curl;
-      let phase = s.phase + simTime * 9;
+      let phase = s.phase + simTime * 7.5;
 
       if (dtForAero > 0) {
         const worldAt: Vec3 = [x / r.m, -y / r.m, worldZ];
@@ -1633,8 +1586,10 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       if (s.aero) {
         const aWeight = 1 - smoothstep(0, 0.45, Math.abs(bend));
         bend += s.aero.bend * aWeight * 0.65;
-        const fx = flutter * Math.cos(phase) + s.aero.flutter * Math.cos(s.aero.phase);
-        const fy = flutter * Math.sin(phase) + s.aero.flutter * Math.sin(s.aero.phase);
+        const fx =
+          flutter * Math.cos(phase) + s.aero.flutter * Math.cos(s.aero.phase);
+        const fy =
+          flutter * Math.sin(phase) + s.aero.flutter * Math.sin(s.aero.phase);
         flutter = Math.hypot(fx, fy);
         if (flutter > 1e-5) phase = Math.atan2(fy, fx);
         axis = lerp(axis, s.aero.axis, 0.25);
@@ -1656,10 +1611,12 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
             phase,
           };
         } else {
-          const alpha = 1 - Math.exp(-Math.min(dtForAero, 0.1) / PAPER_FOLLOW_TAU);
+          const alpha =
+            1 - Math.exp(-Math.min(dtForAero, 0.1) / PAPER_FOLLOW_TAU);
           s.smooth = {
             bend: s.smooth.bend + (clampedBend - s.smooth.bend) * alpha,
-            flutter: s.smooth.flutter + (clampedFlutter - s.smooth.flutter) * alpha,
+            flutter:
+              s.smooth.flutter + (clampedFlutter - s.smooth.flutter) * alpha,
             axis: s.smooth.axis + wrapHalfPi(axis - s.smooth.axis) * alpha,
             phase: s.smooth.phase + wrapPi(phase - s.smooth.phase) * alpha,
           };
@@ -1783,345 +1740,6 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       for (const s of sheets) poseOf(s, MAX_DT);
     }
 
-    // ─── Scroll-Driven 4-Stage Choreography State ────────────────────────────
-    const getScrollProgress = () => {
-      const maxScroll = Math.max(
-        1,
-        document.documentElement.scrollHeight - window.innerHeight,
-      );
-      return clamp(window.scrollY / maxScroll, 0, 1);
-    };
-    let targetScrollP = getScrollProgress();
-    let smoothScrollP = targetScrollP;
-    let scrollVel = 0;
-    let choreoTime = 0;
-    let frozenPortalPoses: Pose[] | null = null;
-    let hoverStrength = 0;
-
-    const capturePortalSnapshot = () => {
-      if (frozenPortalPoses) return;
-      const snap = sheets.map((s) => poseOf(s, 0));
-      // Sort snapshot by azimuth around center so each card gathers into its nearest cylinder slot with zero crossing!
-      snap.sort((a, b) => Math.atan2(a.x, -a.y) - Math.atan2(b.x, -b.y));
-      frozenPortalPoses = snap;
-    };
-
-    const onScroll = () => {
-      targetScrollP = getScrollProgress();
-      if (targetScrollP > 0.001) {
-        capturePortalSnapshot();
-      }
-    };
-
-    const buildChoreoCards = (): ChoreoCard[] => {
-      const cols = vw < 700 ? 4 : 6;
-      const rows = vw < 700 ? 5 : 6;
-      const count = cols * rows;
-      const list: ChoreoCard[] = [];
-      for (let i = 0; i < count; i++) {
-        const col = i % cols;
-        const row = Math.floor(i / cols);
-        const gatherOrder = ((i * 7) % count) / Math.max(count - 1, 1);
-        const peelOrder = i / Math.max(count - 1, 1);
-        const picture = (row * 3 + col) % KINDS.length;
-        list.push({
-          index: i,
-          picture,
-          col,
-          row,
-          // Unhurried cylinder formation (0.03 -> 0.45) and smooth sequential peel (0.48 -> 0.86)
-          gatherStart: 0.03 + gatherOrder * 0.20,
-          peelStart: 0.46 + peelOrder * 0.23,
-          smooth: null,
-          hoverLift: 0,
-        });
-      }
-      return list;
-    };
-    let choreoCards = buildChoreoCards();
-
-    const buildRenderCards = (dt: number, p: number): RenderCard[] => {
-      const cardSize = 325 * frameScale(frame);
-
-      // Pure portal fountain at top of page (runs live only when scrolled to top!)
-      if (p <= 0.0015 && !frozenPortalPoses) {
-        const portalPoses = sheets.map((s) => poseOf(s, reduced ? 0 : dt));
-        const out: RenderCard[] = portalPoses.map((pose) => ({
-          picture: pose.picture,
-          worldAt: [pose.x / pose.m, -pose.y / pose.m, FOCAL_V - FOCAL_V / pose.m],
-          q: pose.q,
-          bend: pose.bend,
-          axis: pose.axis,
-          flutter: pose.flutter,
-          phase: pose.phase,
-          scale: 1,
-          alpha: 1,
-          corner: 0,
-          depth: pose.depth,
-          tube:
-            pose.toward < 1
-              ? [pose.toward, pose.s, pose.roll, cardSize]
-              : [1, 0, 0, 0],
-          way:
-            pose.toward < 1
-              ? [
-                  Math.cos(pose.angle),
-                  -Math.sin(pose.angle),
-                  pose.pushed[0] / pose.m,
-                  -pose.pushed[1] / pose.m,
-                ]
-              : [1, 0, 0, 0],
-        }));
-        out.sort((a, b) => a.depth - b.depth);
-        return out;
-      }
-
-      // Scrolled: use immutable frozen snapshot so live fountain never clashes or shifts indices!
-      if (!frozenPortalPoses) capturePortalSnapshot();
-      const portalPoses = frozenPortalPoses ?? [];
-      const count = choreoCards.length;
-      const cols = vw < 700 ? 4 : 6;
-      const rows = Math.ceil(count / cols);
-      const sc = frameScale(frame);
-
-      // Stage 1 & 2: Elevated 3D Circular Rolodex Cylinder — generous readable cards, expanding & drifting left on peel
-      const cylExpand = smootherstep(0.42, 0.68, p);
-      const peelShift = smootherstep(0.48, 0.82, p);
-      const cylR =
-        clamp(Math.min(vw, vh) * 0.29, 145, 330) * lerp(1.0, 1.22, cylExpand);
-      const cylSpin = p * Math.PI * 1.12 + choreoTime * 0.05;
-      const cylPitch = quatFromEulerXYZ(0.28, 0, 0);
-      const cylScale = vw < 700 ? 0.64 : 0.78;
-      const cylCenterX = vw < 768 ? 0 : -vw * 0.10 * peelShift;
-
-      // Stage 4: Large, readable diagonal isometric grid syncing smoothly with the slow white panel (0.72 -> 0.89)
-      const panelExpand = smootherstep(0.72, 0.89, p);
-      const gridQ = quatFromEulerXYZ(-0.56, 0.32, 0.52);
-      const gridScale = vw < 700 ? 0.66 : 0.90;
-      const stepX = cardSize * gridScale * CARD_ASPECT * 1.07;
-      const stepY = cardSize * gridScale * 1.06;
-      const gridCenterX = vw < 768 ? 0 : lerp(-vw * 0.12, -vw * 0.24, panelExpand);
-      const gridCenterY = vw < 768 ? vh * 0.12 : vh * 0.02;
-      const gridCenterZ = vw < 768 ? -140 : 75;
-      const gridNormal = rotateByQuat(gridQ, [0, 0, 1]);
-
-      const cornerRadius = 0.04 * smootherstep(0.10, 0.42, p);
-      const out: RenderCard[] = [];
-
-      for (let i = 0; i < count; i++) {
-        const card = choreoCards[i];
-        const paired = i < portalPoses.length ? portalPoses[i] : null;
-        // Keep card artwork 100% consistent across portal -> cylinder -> ribbon -> grid (zero mid-spin swap!)
-        const picture = paired ? paired.picture : card.picture;
-
-        // 1) Cylinder Pose — back cards rise gently above front cards; cylinder drifts left during peel
-        const angle = -(i / count) * Math.PI * 2 + cylSpin + Math.PI * 0.12;
-        const rawCyl: Vec3 = [
-          cylR * Math.sin(angle),
-          Math.sin(angle * 2 + choreoTime * 0.65) * 3.5,
-          cylR * Math.cos(angle),
-        ];
-        const rotCyl = rotateByQuat(cylPitch, rawCyl);
-        const cylPos: Vec3 = [
-          cylCenterX + rotCyl[0],
-          rotCyl[1] - vh * 0.02,
-          rotCyl[2] - 180,
-        ];
-        const cylQ = mulQuat(
-          cylPitch,
-          quatFromEulerXYZ(0, angle + Math.PI * 0.5, 0),
-        );
-
-        // 2) Perspective Tabletop Grid Pose
-        const localGrid: Vec3 = [
-          (card.col - (cols - 1) * 0.5) * stepX,
-          ((rows - 1) * 0.5 - card.row) * stepY,
-          0,
-        ];
-        const rotGrid = rotateByQuat(gridQ, localGrid);
-        let gridPos: Vec3 = [
-          gridCenterX + rotGrid[0],
-          gridCenterY + rotGrid[1],
-          gridCenterZ + rotGrid[2],
-        ];
-
-        // Subtle pointer hover lift in the settled grid
-        let hoverTarget = 0;
-        if (pointer.active && p > 0.74) {
-          const camZ = Math.max(10, FOCAL_V - gridPos[2]);
-          const sx = vw * 0.5 + (gridPos[0] * FOCAL_V) / camZ;
-          const sy = vh * 0.5 - (gridPos[1] * FOCAL_V) / camZ;
-          const dist = Math.hypot(pointer.x - sx, pointer.y - sy);
-          const hoverR = 140 * sc;
-          if (dist < hoverR) {
-            hoverTarget = (1 - dist / hoverR) ** 2 * smootherstep(0.74, 0.9, p);
-          }
-        }
-        const hoverAlpha = 1 - Math.exp(-Math.max(dt, 0.008) * 10);
-        card.hoverLift += (hoverTarget - card.hoverLift) * hoverAlpha;
-        if (card.hoverLift > 0.001) {
-          gridPos = [
-            gridPos[0] + gridNormal[0] * card.hoverLift * 30,
-            gridPos[1] + gridNormal[1] * card.hoverLift * 30,
-            gridPos[2] + gridNormal[2] * card.hoverLift * 30,
-          ];
-        }
-
-        // 3) Cohesive Spiral-Ribbon Peel (Stage 3): cards lift from back-top of cylinder & sweep left
-        const uPeel = smootherstep(card.peelStart, card.peelStart + 0.18, p);
-        const arcWave = Math.sin(Math.PI * uPeel);
-
-        let choreoPos: Vec3;
-        let choreoQ: Quat;
-        let choreoScale: number;
-
-        if (uPeel <= 0.0001) {
-          choreoPos = cylPos;
-          choreoQ = cylQ;
-          choreoScale = cylScale;
-        } else if (uPeel >= 0.9999) {
-          choreoPos = gridPos;
-          choreoQ = gridQ;
-          choreoScale = gridScale;
-        } else {
-          // Cohesive ribbon launching from the back-right of the cylinder and arching gracefully over to the left grid
-          const ctrlX = lerp(cylPos[0], gridPos[0], 0.36) + vw * 0.09;
-          const ctrlY = Math.max(cylPos[1], gridPos[1]) + vh * 0.21;
-          const ctrlZ = lerp(cylPos[2], gridPos[2], 0.5) - 90;
-          const omt = 1 - uPeel;
-          choreoPos = [
-            omt * omt * cylPos[0] + 2 * omt * uPeel * ctrlX + uPeel * uPeel * gridPos[0],
-            omt * omt * cylPos[1] + 2 * omt * uPeel * ctrlY + uPeel * uPeel * gridPos[1],
-            omt * omt * cylPos[2] + 2 * omt * uPeel * ctrlZ + uPeel * uPeel * gridPos[2],
-          ];
-          const bankQ = quatFromEulerXYZ(-0.16 * arcWave, 0.12 * arcWave, 0.22 * arcWave);
-          choreoQ = mulQuat(bankQ, slerpQuat(cylQ, gridQ, uPeel));
-          choreoScale = lerp(cylScale, gridScale, uPeel) + arcWave * 0.14;
-        }
-
-        // Silky, expressive paper waviness across all phases (concave scoop in grid + sweeping flex in ribbon)
-        const cylBend =
-          clamp(scrollVel * 0.8, -0.45, 0.45) +
-          0.12 * Math.sin(angle * 2 + choreoTime * 1.4);
-        const gridBend =
-          0.26 +
-          0.16 * Math.sin(choreoTime * 1.25 + card.col * 0.7 + card.row * 0.5) +
-          card.hoverLift * 0.35;
-        const peelBend = arcWave * 0.92 + clamp(scrollVel * 0.3, -0.28, 0.28) * arcWave;
-
-        let targetBend = lerp(cylBend, gridBend, uPeel) + peelBend;
-        let targetFlutter = lerp(0.014, 0.018, uPeel) + arcWave * 0.036;
-        let targetAxis = lerp(0.08, 0.22, uPeel);
-        let targetPhase = choreoTime * 3.2 + i * 0.65;
-
-        // 4) Portal <-> Cylinder Gather (Stage 0 <-> Stage 1)
-        const uGather = smootherstep(card.gatherStart, card.gatherStart + 0.25, p);
-        const gatherArc = Math.sin(Math.PI * uGather);
-
-        let finalPos: Vec3 = choreoPos;
-        let finalQ: Quat = choreoQ;
-        let finalScale = choreoScale;
-        let finalAlpha = 1;
-        let tube: [number, number, number, number] = [1, 0, 0, 0];
-        let way: [number, number, number, number] = [1, 0, 0, 0];
-
-        if (uGather < 0.9999) {
-          if (paired) {
-            const pWorld: Vec3 = [
-              paired.x / paired.m,
-              -paired.y / paired.m,
-              FOCAL_V - FOCAL_V / paired.m,
-            ];
-            const midX = lerp(pWorld[0], choreoPos[0], 0.5);
-            const midY = lerp(pWorld[1], choreoPos[1], 0.5) + 35 * gatherArc;
-            const midZ = lerp(pWorld[2], choreoPos[2], 0.5) + 55 * gatherArc;
-            const om = 1 - uGather;
-            finalPos = [
-              om * om * pWorld[0] + 2 * om * uGather * midX + uGather * uGather * choreoPos[0],
-              om * om * pWorld[1] + 2 * om * uGather * midY + uGather * uGather * choreoPos[1],
-              om * om * pWorld[2] + 2 * om * uGather * midZ + uGather * uGather * choreoPos[2],
-            ];
-            finalQ = slerpQuat(paired.q, choreoQ, uGather);
-            finalScale = lerp(1.0, choreoScale, uGather);
-            targetBend = lerp(paired.bend, targetBend, uGather) + gatherArc * 0.62;
-            targetFlutter = lerp(paired.flutter, targetFlutter, uGather) + gatherArc * 0.025;
-            targetAxis = lerp(paired.axis, targetAxis, uGather);
-            targetPhase = lerp(paired.phase, targetPhase, uGather);
-
-            if (paired.toward < 1 && uGather < 0.85) {
-              const tw = lerp(paired.toward, 1, smootherstep(0, 0.7, uGather));
-              tube = [tw, paired.s, paired.roll, cardSize];
-              way = [
-                Math.cos(paired.angle),
-                -Math.sin(paired.angle),
-                paired.pushed[0] / paired.m,
-                -paired.pushed[1] / paired.m,
-              ];
-            }
-          } else {
-            if (uGather <= 0.04) continue;
-            const origin: Vec3 = [
-              cylR * 0.32 * Math.sin(angle),
-              0,
-              -420,
-            ];
-            finalPos = [
-              lerp(origin[0], choreoPos[0], uGather),
-              lerp(origin[1], choreoPos[1], uGather),
-              lerp(origin[2], choreoPos[2], uGather),
-            ];
-            finalQ = choreoQ;
-            finalScale = lerp(0.26, choreoScale, uGather);
-            finalAlpha = smootherstep(0.06, 0.65, uGather);
-            targetBend += gatherArc * 0.55;
-          }
-        }
-
-        // Smooth curvature clamping + liquid exponential paper follow
-        const [cBend, cFlutter] = clampCurvature(
-          targetBend,
-          targetFlutter,
-          CARD_ASPECT,
-          1,
-        );
-        if (!card.smooth || dt <= 0) {
-          card.smooth = {
-            bend: cBend,
-            flutter: cFlutter,
-            axis: targetAxis,
-            phase: targetPhase,
-          };
-        } else {
-          const alpha = 1 - Math.exp(-Math.min(dt, 0.1) / 0.11);
-          card.smooth = {
-            bend: card.smooth.bend + (cBend - card.smooth.bend) * alpha,
-            flutter: card.smooth.flutter + (cFlutter - card.smooth.flutter) * alpha,
-            axis: card.smooth.axis + wrapHalfPi(targetAxis - card.smooth.axis) * alpha,
-            phase: card.smooth.phase + wrapPi(targetPhase - card.smooth.phase) * alpha,
-          };
-        }
-
-        out.push({
-          picture,
-          worldAt: finalPos,
-          q: finalQ,
-          bend: card.smooth.bend,
-          axis: card.smooth.axis,
-          flutter: card.smooth.flutter,
-          phase: card.smooth.phase,
-          scale: finalScale,
-          alpha: finalAlpha,
-          corner: cornerRadius * smootherstep(0.05, 0.3, uGather),
-          depth: finalPos[2],
-          tube,
-          way,
-        });
-      }
-
-      out.sort((a, b) => a.depth - b.depth);
-      return out;
-    };
-
     // ─── Pointer Tracking ────────────────────────────────────────────────────
     const pointer: PointerState = { x: 0, y: 0, vx: 0, vy: 0, active: false };
     let prevPtr: { x: number; y: number } | null = null;
@@ -2175,8 +1793,14 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       const isWebGL2 =
         typeof WebGL2RenderingContext !== "undefined" &&
         gl instanceof WebGL2RenderingContext;
+      const hasDerivatives =
+        isWebGL2 || Boolean(gl.getExtension("OES_standard_derivatives"));
 
-      const cardProg = createProgram(gl, CARD_VERT_SHADER, CARD_FRAG_SHADER);
+      const cardProg = createProgram(
+        gl,
+        buildCardVertShader(isWebGL2),
+        buildCardFragShader(isWebGL2, hasDerivatives),
+      );
       const halfOptProg = createProgram(
         gl,
         FULLSCREEN_VERT,
@@ -2229,6 +1853,20 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           gl.LINEAR_MIPMAP_LINEAR,
         );
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        const aniso =
+          gl.getExtension("EXT_texture_filter_anisotropic") ||
+          gl.getExtension("MOZ_EXT_texture_filter_anisotropic") ||
+          gl.getExtension("WEBKIT_EXT_texture_filter_anisotropic");
+        if (aniso) {
+          const maxAniso = gl.getParameter(
+            aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT,
+          ) as number;
+          gl.texParameterf(
+            gl.TEXTURE_2D,
+            aniso.TEXTURE_MAX_ANISOTROPY_EXT,
+            Math.min(8, maxAniso || 1),
+          );
+        }
         gl.generateMipmap(gl.TEXTURE_2D);
 
         const dummyTex = gl.createTexture();
@@ -2245,7 +1883,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           new Uint8Array([0, 0, 0, 0]),
         );
 
-        // Pass 1 FBO (sheets) + Pass 2a FBO (halfRays)
+        // Pass 1 FBO (sheets + depth) + Pass 2a FBO (halfRays)
         let sheetsFbo: WebGLFramebuffer | null = null;
         let sheetsTex: WebGLTexture | null = null;
         let sheetsDepth: WebGLRenderbuffer | null = null;
@@ -2422,12 +2060,11 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           uPaper: gl.getUniformLocation(cardProg, "uPaper"),
           uTube: gl.getUniformLocation(cardProg, "uTube"),
           uWay: gl.getUniformLocation(cardProg, "uWay"),
+          uDepthSlot: gl.getUniformLocation(cardProg, "uDepthSlot"),
           uAtlas: gl.getUniformLocation(cardProg, "uAtlas"),
           uAtlasOffset: gl.getUniformLocation(cardProg, "uAtlasOffset"),
           uAtlasScale: gl.getUniformLocation(cardProg, "uAtlasScale"),
           uShade: gl.getUniformLocation(cardProg, "uShade"),
-          uCorner: gl.getUniformLocation(cardProg, "uCorner"),
-          uAlpha: gl.getUniformLocation(cardProg, "uAlpha"),
         };
 
         const getOptLocs = (prog: WebGLProgram) => ({
@@ -2443,8 +2080,6 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           uRing: gl.getUniformLocation(prog, "uRing"),
           uPixel: gl.getUniformLocation(prog, "uPixel"),
           uPaper: gl.getUniformLocation(prog, "uPaper"),
-          uScrollModes: gl.getUniformLocation(prog, "uScrollModes"),
-          uHover: gl.getUniformLocation(prog, "uHover"),
         });
 
         const hLoc = getOptLocs(halfOptProg);
@@ -2503,18 +2138,6 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           gl.uniform2f(loc.uRing, ring.R * dpr, ring.a * dpr);
           gl.uniform1f(loc.uPixel, dpr);
           gl.uniform3f(loc.uPaper, PAPER_RGB[0], PAPER_RGB[1], PAPER_RGB[2]);
-          const portalW = 1 - smootherstep(0.03, 0.34, smoothScrollP);
-          const ringW =
-            smootherstep(0.18, 0.38, smoothScrollP) *
-            (1 - smootherstep(0.56, 0.78, smoothScrollP));
-          const gridW = smootherstep(0.68, 0.92, smoothScrollP);
-          gl.uniform3f(loc.uScrollModes, portalW, ringW, gridW);
-          gl.uniform3f(
-            loc.uHover,
-            pointer.x * dpr,
-            (vh - pointer.y) * dpr,
-            hoverStrength,
-          );
         };
 
         renderFrame = (dt: number) => {
@@ -2583,43 +2206,15 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
             }
           }
 
-          // Deliberate, silky inertial scroll damping (smooth & unhurried both down and up)
-          const prevScroll = smoothScrollP;
-          if (dt > 0) {
-            const sAlpha = 1 - Math.exp(-dt * 4.2);
-            smoothScrollP += (targetScrollP - smoothScrollP) * sAlpha;
-            if (Math.abs(targetScrollP - smoothScrollP) < 1e-4) {
-              smoothScrollP = targetScrollP;
-            }
-            const rawVel = (smoothScrollP - prevScroll) / dt;
-            scrollVel += (rawVel - scrollVel) * (1 - Math.exp(-dt * 6.5));
-          } else {
-            smoothScrollP = targetScrollP;
-          }
-          progressCbRef.current?.(smoothScrollP);
-
-          // Smoothly ramp hover blur aura on/off whenever cursor is over the canvas
-          const targetHover = pointer.active ? 1 : 0;
-          hoverStrength +=
-            (targetHover - hoverStrength) *
-            (1 - Math.exp(-Math.max(dt, 0.008) * (targetHover > hoverStrength ? 10 : 5)));
-
+          const simDt = reduced ? 0 : dt * 0.72;
           if (!reduced) {
-            const atTop = targetScrollP <= 0.001 && smoothScrollP <= 0.0015;
-            if (atTop) {
-              // Back at top: release snapshot and resume endless center-portal fountain at a calmer 0.68x pace
-              frozenPortalPoses = null;
-              stepSimulation(dt * 0.68, pointer);
-            } else {
-              // Scrolled away from top: freeze portal fountain completely (zero clashing/stuttering)
-              if (!frozenPortalPoses) capturePortalSnapshot();
-              choreoTime += clamp(dt * 0.72, 0, MAX_DT);
-            }
+            stepSimulation(simDt, pointer);
           }
 
-          const renderCards = buildRenderCards(reduced ? 0 : dt, smoothScrollP);
+          const poses = sheets.map((s) => poseOf(s, simDt));
+          poses.sort((a, b) => a.depth - b.depth);
 
-          // ── Pass 1: Render 3D Cards into Transparent RGBA+Depth FBO ────────
+          // ── Pass 1: Render 3D Wavy Cards into Transparent RGBA+Depth FBO ───
           gl.bindFramebuffer(gl.FRAMEBUFFER, sheetsFbo);
           gl.viewport(0, 0, cw, ch);
           gl.clearColor(0, 0, 0, 0);
@@ -2627,18 +2222,13 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
           gl.enable(gl.BLEND);
           gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-
-          const useDepth = smoothScrollP > 0.06;
-          if (useDepth) {
-            gl.enable(gl.DEPTH_TEST);
-            gl.depthFunc(gl.LEQUAL);
-            gl.depthMask(true);
-          } else {
-            gl.disable(gl.DEPTH_TEST);
-          }
+          gl.enable(gl.DEPTH_TEST);
+          gl.depthFunc(gl.LEQUAL);
+          gl.depthMask(true);
 
           const ring = ringMetrics(frame);
           const cardSize = 325 * frameScale(frame);
+          const totalSlots = Math.max(1, poses.length);
 
           gl.useProgram(cardProg);
           gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
@@ -2664,23 +2254,36 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           gl.uniform2f(cLoc.uAtlasScale, atlasScaleU, atlasScaleV);
           gl.uniform1f(cLoc.uShade, 0.3);
 
-          for (let i = 0; i < renderCards.length; i++) {
-            const p = renderCards[i];
+          for (let i = 0; i < poses.length; i++) {
+            const p = poses[i];
             const col = p.picture % 4;
             const row = Math.floor(p.picture / 4);
+            const tubeActive = p.wrapped || p.toward < 1;
+
             gl.uniform2f(
               cLoc.uAtlasOffset,
               (col * CELL_W) / ATLAS_W,
               (row * CELL_H) / ATLAS_H,
             );
-            gl.uniform1f(cLoc.uSize, cardSize * p.scale);
-            gl.uniform3f(cLoc.uAt, p.worldAt[0], p.worldAt[1], p.worldAt[2]);
+            gl.uniform1f(cLoc.uSize, cardSize);
+            gl.uniform3f(cLoc.uAt, p.x / p.m, -p.y / p.m, p.depth);
             gl.uniform4f(cLoc.uQuat, p.q[0], p.q[1], p.q[2], p.q[3]);
             gl.uniform4f(cLoc.uPaper, p.bend, p.axis, p.flutter, p.phase);
-            gl.uniform4f(cLoc.uTube, p.tube[0], p.tube[1], p.tube[2], p.tube[3]);
-            gl.uniform4f(cLoc.uWay, p.way[0], p.way[1], p.way[2], p.way[3]);
-            gl.uniform1f(cLoc.uCorner, p.corner);
-            gl.uniform1f(cLoc.uAlpha, p.alpha);
+            gl.uniform4f(
+              cLoc.uTube,
+              p.toward,
+              p.s / RING_SCALE,
+              p.roll,
+              tubeActive ? cardSize : 0,
+            );
+            gl.uniform4f(
+              cLoc.uWay,
+              Math.cos(p.angle),
+              -Math.sin(p.angle),
+              p.pushed[0] / RING_SCALE,
+              -p.pushed[1] / RING_SCALE,
+            );
+            gl.uniform2f(cLoc.uDepthSlot, i, totalSlots);
 
             gl.drawElements(
               gl.TRIANGLES,
@@ -2689,9 +2292,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
               0,
             );
           }
-          if (useDepth) {
-            gl.disable(gl.DEPTH_TEST);
-          }
+          gl.disable(gl.DEPTH_TEST);
 
           // ── Pass 2a: Half-Resolution 32-Tap Prismatic Ray Pass ─────────────
           gl.bindFramebuffer(gl.FRAMEBUFFER, halfFbo);
@@ -2745,7 +2346,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
 
       renderFrame = (dt: number) => {
         if (!reduced) {
-          stepSimulation(dt, pointer);
+          stepSimulation(dt * 0.72, pointer);
         }
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.fillStyle = "#f5f5f7";
@@ -2788,10 +2389,6 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       canvas.height = Math.max(1, Math.round(vh * dpr));
       frame = { width: vw, height: vh };
       spawnInterval = avgLife() / getTargetCount();
-      if (choreoCards.length !== (vw < 700 ? 20 : 36)) {
-        choreoCards = buildChoreoCards();
-      }
-      targetScrollP = getScrollProgress();
       for (const s of sheets) {
         const age = simTime - s.born;
         const oldRail = s.rail;
@@ -2833,7 +2430,6 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
     window.addEventListener("pointermove", onPointerMove, { passive: true });
     window.addEventListener("pointerleave", onPointerLeave, { passive: true });
     window.addEventListener("pointerdown", onPointerDown, { passive: true });
-    window.addEventListener("scroll", onScroll, { passive: true });
     document.addEventListener("visibilitychange", onVisibilityChange);
 
     if (reduced) {
@@ -2848,7 +2444,6 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerleave", onPointerLeave);
       window.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("scroll", onScroll);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       cleanupRenderer?.();
     };
