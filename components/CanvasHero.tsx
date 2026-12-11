@@ -1058,6 +1058,7 @@ uniform float uSize;     // world size
 uniform vec4 uPaper;     // (bend, axis, flutter, phase)
 uniform vec4 uTube;      // (toward, along, roll, tubeSize; tubeSize <= 0 => free flight)
 uniform vec4 uWay;       // (cosHeading, -sinHeading, pushedX, pushedY)
+uniform vec2 uDepthSlot; // (slotIndex, totalSlots) for non-overlapping depth slicing
 
 ${vary} vec2 vUv;
 ${vary} vec3 vNormal;
@@ -1133,7 +1134,9 @@ void main() {
   float camZ = max(10.0, ${FOCAL_V.toFixed(1)} - world.z);
   float projX = (world.x * ${FOCAL_V.toFixed(1)}) / (camZ * (uViewport.x * 0.5));
   float projY = (world.y * ${FOCAL_V.toFixed(1)}) / (camZ * (uViewport.y * 0.5));
-  float ndcZ = clamp((camZ - 10.0) / (${(FOCAL_V * 12).toFixed(1)}) * 2.0 - 1.0, -1.0, 1.0);
+  float localFar = clamp((camZ - 10.0) / 12000.0, 0.0, 1.0);
+  float slotZ = (uDepthSlot.y - 1.0 - uDepthSlot.x + 0.999 * localFar) / max(uDepthSlot.y, 1.0);
+  float ndcZ = slotZ * 2.0 - 1.0;
   gl_Position = vec4(projX, projY, ndcZ, 1.0);
 }
 `;
@@ -1519,6 +1522,7 @@ type RenderCard = {
   alpha: number;
   corner: number;
   depth: number;
+  sortLayer: number;
   tube: [number, number, number, number];
   way: [number, number, number, number];
 };
@@ -1751,8 +1755,8 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         const torqueZ =
           (screenPos.x - ptr.x) * fy - (screenPos.y - ptr.y) * fx;
         const kTurn = TURN_OMEGA * TURN_OMEGA;
-        const softClip = (v: number) => TURN_LIMIT * Math.tanh(v / TURN_LIMIT);
-        const tx = -(s.offset.y.v * 0.003 + fy * 0.0008);
+          const softClip = (v: number) => TURN_LIMIT * Math.tanh(v / TURN_LIMIT);
+          const tx = -(s.offset.y.v * 0.003 + fy * 0.0008);
         const ty = -(s.offset.x.v * 0.003 + fx * 0.0008);
 
         s.turn.x = stepSpring(
@@ -1815,10 +1819,10 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
     let frozenPortalPoses: Pose[] | null = null;
     let wasScrolledAway = false;
 
-    const LAUNCH_ANGLE = Math.PI * 0.48;
-    const PEEL_START_MIN = 0.28;
-    const PEEL_SPAN = 0.44;
-    const PEEL_DUR = 0.20;
+    const LAUNCH_ANGLE = Math.PI * 0.68; // Back-right rim (sin > 0 right side, cos < 0 behind front cylinder arc)
+    const PEEL_START_MIN = 0.26;
+    const PEEL_SPAN = 0.54; // 0.26 -> 0.80, last card lands cleanly by 0.94
+    const PEEL_DUR = 0.14;
 
     const evalCylinderPose = (
       slotIndex: number,
@@ -1827,7 +1831,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       idleTime: number,
     ) => {
       const gatherOpen = lerp(0.90, 1.0, smootherstep(0.02, 0.30, pVal));
-      const approach = smootherstep(0.30, 0.84, pVal);
+      const approach = smootherstep(0.24, 0.84, pVal);
       const cylR =
         clamp(Math.min(vw, vh) * lerp(0.25, 0.34, approach), 135, 340) *
         gatherOpen;
@@ -2022,9 +2026,9 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           maxDepth > minDepth ? (maxDepth - lc.depth) / (maxDepth - minDepth) : 0.5;
         const outerNorm = clamp(radNorm * 0.6 + depthFar * 0.4, 0, 1);
 
-        // Outermost/farthest cards move first (0.02 -> 0.14); inner cards follow smoothly (0.09 -> 0.21)
+        // Outermost/farthest cards start immediately at 0.015 (zero frozen dead zone); inner cards follow smoothly (0.09 -> 0.21)
         if (outerNorm >= 0.5) {
-          card.dynamicGatherStart = lerp(0.02, 0.14, (1 - outerNorm) * 2);
+          card.dynamicGatherStart = lerp(0.015, 0.13, (1 - outerNorm) * 2);
         } else {
           card.dynamicGatherStart = lerp(0.09, 0.21, (0.5 - outerNorm) * 2);
         }
@@ -2046,7 +2050,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
 
     const onScroll = () => {
       targetScrollP = getScrollProgress();
-      if (targetScrollP > 0.002) {
+      if (targetScrollP >= 0.015) {
         capturePortalSnapshot();
       }
     };
@@ -2054,8 +2058,8 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
     const buildRenderCards = (dt: number, p: number): RenderCard[] => {
       const cardSize = 325 * frameScale(frame);
 
-      // Pure portal fountain at top of page (runs live only when scrolled to top!)
-      if (p <= 0.006 && !frozenPortalPoses) {
+      // Pure portal fountain at top of page (runs continuously with zero dead zone for small nudges!)
+      if ((p <= 0.015 && !frozenPortalPoses) || (!frozenPortalPoses && targetScrollP < 0.015)) {
         const portalPoses = sheets.map((s) => poseOf(s, reduced ? 0 : dt));
         const out: RenderCard[] = portalPoses.map((pose) => ({
           picture: pose.picture,
@@ -2069,6 +2073,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           alpha: 1,
           corner: 0,
           depth: pose.depth,
+          sortLayer: 0,
           tube:
             pose.toward < 1
               ? [pose.toward, pose.s, pose.roll, cardSize]
@@ -2115,7 +2120,6 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       const feltBlend = stepDt > 0 ? 1 - Math.exp(-stepDt * 8) : 0;
       const hoverAlpha = stepDt > 0 ? 1 - Math.exp(-stepDt * 10) : 0;
       const kTurn = TURN_OMEGA * TURN_OMEGA;
-      const softClip = (v: number) => TURN_LIMIT * Math.tanh(v / TURN_LIMIT);
       const out: RenderCard[] = [];
 
       for (let i = 0; i < count; i++) {
@@ -2184,12 +2188,13 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           ];
           const launchQ = slerpQuat(cyl.q, launch.q, detachBlend);
 
-          const ctrlX = lerp(launchPos[0], gridPos[0], 0.45) + vw * 0.03;
+          const ctrlX = lerp(launchPos[0], gridPos[0], 0.42) + vw * 0.04;
           const ctrlY = Math.min(
             Math.max(launchPos[1], gridPos[1]) + vh * 0.08,
             vh * 0.24,
           );
-          const ctrlZ = lerp(launchPos[2], gridPos[2], 0.5) + 15;
+          // Strictly behind the front cylinder arc so peeling cards never poke through foreground cards
+          const ctrlZ = Math.min(launchPos[2], gridPos[2]) - 65;
           const omt = 1 - uPeel;
           choreoPos = [
             omt * omt * launchPos[0] + 2 * omt * uPeel * ctrlX + uPeel * uPeel * gridPos[0],
@@ -2235,7 +2240,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
             const rLen = Math.hypot(dx, dz);
             const rx = rLen > 1e-3 ? dx / rLen : Math.sin(cyl.angle);
             const rz = rLen > 1e-3 ? dz / rLen : Math.cos(cyl.angle);
-            const orbitOut = cyl.cylR * 0.18 * gatherArc;
+            const orbitOut = cyl.cylR * 0.26 * gatherArc;
             const zLane = ((i % 3) - 1) * 18 * gatherArc;
             const midX = mx + rx * orbitOut;
             const midY = my + 12 * gatherArc;
@@ -2249,8 +2254,8 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
             finalQ = slerpQuat(paired.q, choreoQ, uGather);
             finalScale = lerp(1.0, choreoScale, uGather);
 
-            if (paired.toward < 1 && uGather < 0.85) {
-              const tw = lerp(paired.toward, 1, smootherstep(0, 0.7, uGather));
+            if (paired.toward < 1 && uGather < 0.40) {
+              const tw = lerp(paired.toward, 1, smootherstep(0, 0.40, uGather));
               tube = [tw, paired.s, paired.roll, cardSize];
               way = [
                 Math.cos(paired.angle),
@@ -2278,16 +2283,19 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           }
         }
 
-        // 5) Full Portal-Style Interactive Hover Physics across Cylinder, Peel & Grid
+        // 5) Smooth, Contained Tactile Hover Physics across Cylinder, Peel & Grid (zero violent snapping)
         const camZBase = Math.max(10, FOCAL_V - finalPos[2]);
         const sx = vw * 0.5 + (finalPos[0] * FOCAL_V) / camZBase;
         const sy = vh * 0.5 - (finalPos[1] * FOCAL_V) / camZBase;
-        const stageWeight = lerp(0.40, 0.85, uPeel) * smootherstep(0.05, 0.25, uGather);
+        const gatherReady = smootherstep(0.05, 0.25, uGather);
+        const forceWeight = lerp(0.06, 0.12, uPeel) * gatherReady;
+        const liftWeight = lerp(0.45, 1.0, uPeel) * gatherReady;
+        const tiltClip = (v: number) => 0.16 * Math.tanh(v / 0.16);
 
         if (stepDt > 0 && !reduced) {
           const f = pointerForce({ x: sx, y: sy }, pushRadius, pointer);
-          card.felt[0] += (f.fx * stageWeight - card.felt[0]) * feltBlend;
-          card.felt[1] += (f.fy * stageWeight - card.felt[1]) * feltBlend;
+          card.felt[0] += (f.fx * forceWeight - card.felt[0]) * feltBlend;
+          card.felt[1] += (f.fy * forceWeight - card.felt[1]) * feltBlend;
           const [fx, fy] = card.felt;
 
           card.offset.x = stepSpring(card.offset.x, fx, stepDt);
@@ -2298,31 +2306,31 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
             offSpeed,
             0.6 * SPRING_OMEGA * Math.hypot(card.offset.x.x, card.offset.y.x),
           );
-          const thrownTarget = smoothstep(0, 480, offEnergy) * stageWeight;
+          const thrownTarget = smoothstep(0, 260, offEnergy) * liftWeight;
           card.thrown +=
             (thrownTarget - card.thrown) *
             (1 - Math.exp(-stepDt * (thrownTarget > card.thrown ? 6 : 2.5)));
 
           const torqueZ = (sx - pointer.x) * fy - (sy - pointer.y) * fx;
-          const tx = -(card.offset.y.v * 0.003 + fy * 0.0008);
-          const ty = -(card.offset.x.v * 0.003 + fx * 0.0008);
+          const tx = -(card.offset.y.v * 0.003 + fy * 0.0008) * 0.40;
+          const ty = -(card.offset.x.v * 0.003 + fx * 0.0008) * 0.40;
           card.turn.x = stepSpring(
             card.turn.x,
-            kTurn * stageWeight * softClip(tx),
+            kTurn * liftWeight * tiltClip(tx),
             stepDt,
             TURN_OMEGA,
             TURN_ZETA,
           );
           card.turn.y = stepSpring(
             card.turn.y,
-            kTurn * stageWeight * softClip(ty),
+            kTurn * liftWeight * tiltClip(ty),
             stepDt,
             TURN_OMEGA,
             TURN_ZETA,
           );
           card.turn.z = stepSpring(
             card.turn.z,
-            kTurn * stageWeight * softClip(-torqueZ * 9e-6),
+            kTurn * liftWeight * tiltClip(-torqueZ * 3.6e-6),
             stepDt,
             TURN_OMEGA,
             TURN_ZETA,
@@ -2331,21 +2339,23 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           let hoverTarget = 0;
           if (pointer.active) {
             const dist = Math.hypot(pointer.x - sx, pointer.y - sy);
-            const hoverR = 185 * sc;
+            const hoverR = 165 * sc;
             if (dist < hoverR) {
-              hoverTarget = (1 - dist / hoverR) ** 2 * stageWeight;
+              hoverTarget = (1 - dist / hoverR) ** 2 * liftWeight;
             }
           }
           card.hoverLift += (hoverTarget - card.hoverLift) * hoverAlpha;
         }
 
-        // Apply spring XY push, crisp normal Z-lift (34), and reactive 3D pitch/yaw/roll tilt
+        // Apply soft-clamped XY yield (<= 14px), clean 18px normal Z-lift, and contained ±0.16 rad 3D tilt
         const invM = camZBase / FOCAL_V;
+        const offX = 14 * Math.tanh(card.offset.x.x / 14);
+        const offY = 14 * Math.tanh(card.offset.y.x / 14);
         const cardNormal = rotateByQuat(finalQ, [0, 0, 1]);
         finalPos = [
-          finalPos[0] + card.offset.x.x * invM + cardNormal[0] * card.hoverLift * 34,
-          finalPos[1] - card.offset.y.x * invM + cardNormal[1] * card.hoverLift * 34,
-          finalPos[2] + cardNormal[2] * card.hoverLift * 34,
+          finalPos[0] + offX * invM + cardNormal[0] * card.hoverLift * 18,
+          finalPos[1] - offY * invM + cardNormal[1] * card.hoverLift * 18,
+          finalPos[2] + cardNormal[2] * card.hoverLift * 18,
         ];
         if (
           Math.abs(card.turn.x.x) + Math.abs(card.turn.y.x) + Math.abs(card.turn.z.x) >
@@ -2353,7 +2363,11 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         ) {
           finalQ = mulQuat(
             finalQ,
-            quatFromEulerXYZ(card.turn.x.x, card.turn.y.x, card.turn.z.x),
+            quatFromEulerXYZ(
+              clamp(card.turn.x.x, -0.16, 0.16),
+              clamp(card.turn.y.x, -0.16, 0.16),
+              clamp(card.turn.z.x, -0.16, 0.16),
+            ),
           );
         }
 
@@ -2393,8 +2407,8 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
               Math.sin(choreoTime * 1.0 + card.row * 0.75 + card.col * 0.55)) *
           gridAlive;
         const rowWaveBend = 0.24 * Math.sin(wavePhase) * settleRipple + livingCurve;
-        targetBend += rowWaveBend + 0.26 * card.hoverLift + card.thrown * 0.38;
-        targetFlutter += 0.008 * gridAlive + card.thrown * 0.018;
+        targetBend += rowWaveBend + 0.18 * card.hoverLift + card.thrown * 0.18;
+        targetFlutter += 0.008 * gridAlive + card.thrown * 0.010;
 
         const [cBend, cFlutter] = clampCurvature(
           targetBend,
@@ -2419,6 +2433,13 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           };
         }
 
+        let sortLayer = 0;
+        if (uPeel <= 0.001 && Math.cos(cyl.angle) > -0.15) {
+          sortLayer = 1; // Front-hemisphere cylinder cards always stay cleanly in front of back-right peeling cards
+        } else if (uPeel > 0.7 && card.hoverLift > 0.15) {
+          sortLayer = 2; // Hovered grid card biased forward so it never clips adjacent cards
+        }
+
         out.push({
           picture,
           worldAt: finalPos,
@@ -2431,12 +2452,13 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           alpha: finalAlpha,
           corner: cornerRadius * smootherstep(0.05, 0.3, uGather),
           depth: finalPos[2],
+          sortLayer,
           tube,
           way,
         });
       }
 
-      out.sort((a, b) => a.depth - b.depth);
+      out.sort((a, b) => a.sortLayer - b.sortLayer || a.depth - b.depth);
       return out;
     };
 
@@ -2757,6 +2779,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           uPaper: gl.getUniformLocation(cardProg, "uPaper"),
           uTube: gl.getUniformLocation(cardProg, "uTube"),
           uWay: gl.getUniformLocation(cardProg, "uWay"),
+          uDepthSlot: gl.getUniformLocation(cardProg, "uDepthSlot"),
           uAtlas: gl.getUniformLocation(cardProg, "uAtlas"),
           uAtlasOffset: gl.getUniformLocation(cardProg, "uAtlasOffset"),
           uAtlasScale: gl.getUniformLocation(cardProg, "uAtlasScale"),
@@ -2910,9 +2933,10 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           // Adaptive inertial scroll damping: snappy return-to-top, smooth & unhurried elsewhere
           const prevScroll = smoothScrollP;
           if (dt > 0) {
-            const dampRate = targetScrollP <= 0.003 ? 10.0 : 3.2;
+            const nearTop = targetScrollP < 0.015;
+            const dampRate = nearTop ? 10.0 : 3.2;
             const sAlpha = 1 - Math.exp(-dt * dampRate);
-            const maxStep = (targetScrollP <= 0.003 ? 1.2 : 0.30) * dt;
+            const maxStep = (nearTop ? 1.2 : 0.30) * dt;
             smoothScrollP += clamp(
               (targetScrollP - smoothScrollP) * sAlpha,
               -maxStep,
@@ -2931,8 +2955,8 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           progressCbRef.current?.(smoothScrollP);
 
           if (!reduced) {
-            const returningToTop = targetScrollP <= 0.003 && smoothScrollP <= 0.045;
-            const settledAtTop = targetScrollP <= 0.002 && smoothScrollP <= 0.006;
+            const returningToTop = targetScrollP < 0.015 && smoothScrollP <= 0.05;
+            const settledAtTop = targetScrollP < 0.015 && smoothScrollP <= 0.015;
             if (settledAtTop && frozenPortalPoses) {
               frozenPortalPoses = null;
               for (const c of choreoCards) {
@@ -2946,8 +2970,8 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
                 c.thrown = 0;
               }
             }
-            if (returningToTop) {
-              // Immediately resume center-portal fountain & prime inner tube emitter with zero dead pause
+            if (returningToTop || (targetScrollP < 0.015 && smoothScrollP < 0.02)) {
+              // Keep center-portal fountain running continuously with zero dead zone at top
               if (wasScrolledAway) {
                 wasScrolledAway = false;
                 nextSpawnAt = Math.min(nextSpawnAt, simTime);
@@ -2963,8 +2987,8 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
               }
               stepSimulation(dt * 0.68, pointer);
             } else {
-              // Scrolled away from top: freeze portal fountain completely (zero clashing/stuttering)
-              if (!frozenPortalPoses) capturePortalSnapshot();
+              // Scrolled past 0.015: freeze portal fountain and run choreography immediately
+              if (!frozenPortalPoses && targetScrollP >= 0.015) capturePortalSnapshot();
               choreoTime += clamp(dt * 0.72, 0, MAX_DT);
             }
           }
@@ -3016,8 +3040,10 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           gl.uniform2f(cLoc.uAtlasScale, atlasScaleU, atlasScaleV);
           gl.uniform1f(cLoc.uShade, 0.3);
 
+          const totalSlots = Math.max(renderCards.length, 1);
           for (let i = 0; i < renderCards.length; i++) {
             const p = renderCards[i];
+            gl.uniform2f(cLoc.uDepthSlot, i, totalSlots);
             const col = p.picture % 4;
             const row = Math.floor(p.picture / 4);
             gl.uniform2f(
