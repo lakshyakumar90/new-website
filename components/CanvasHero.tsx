@@ -2162,13 +2162,13 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       };
 
       // Higher-placed, bottom-tilted carousel: zooms noticeably as Row 1 arrives (0.38 -> 0.72),
-      // and glides left in sync with the scattered rows once 2 rows are out (0.50 -> 0.82)
+      // and glides decisively left in sync with the rows (0.46 -> 0.74) so by Row 3-4 the remaining stack sits center-left like Premotio
       const evalCylFrame = (p: number) => {
         const approach = smootherstep(0.38, 0.72, p);
-        const leftSync = smootherstep(0.50, 0.82, p);
+        const leftSync = smootherstep(0.46, 0.74, p);
         const tiltX = lerp(0.20, 0.32, approach);
         const r = clamp(Math.min(vw, vh) * lerp(0.25, 0.31, approach), 145, 300);
-        const cx = vw < 768 ? 0 : lerp(0, -vw * 0.03, leftSync);
+        const cx = vw < 768 ? 0 : lerp(0, -vw * 0.14, leftSync);
         const cy = lerp(0.0, -vh * 0.07, approach);
         const cz = lerp(-140, 165, approach);
         const sc =
@@ -2179,20 +2179,20 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         return { r, cx, cy, cz, sc, rot, tiltX };
       };
 
-      // Straight sine-wave rows stay centered while Row 1 & Row 2 form, then glide smoothly left in sync with the circle (0.50 -> 0.84)
-      // into a deeply sloped (sapaat) 3D tabletop covering >55% width; wave calms COMPLETELY to 0 as right panel enters (0.76 -> 0.85)!
+      // Straight sine-wave rows stay centered while Row 1 & Row 2 form, then glide smoothly left in sync with the circle (0.46 -> 0.76)
+      // so Rows 3-4 reach the left edge right on cue while final tabletop still covers >55% width; wave calms to 0 as right panel enters!
       const isMobile = vw < 768;
-      const gridGlide = smootherstep(0.50, 0.84, pScroll);
+      const gridGlide = smootherstep(0.46, 0.76, pScroll);
       const tidalEnv =
         smootherstep(0.38, 0.46, pScroll) * (1 - smootherstep(0.76, 0.85, pScroll));
       const gridScale = isMobile
-        ? lerp(0.52, 0.84, gridGlide)
-        : lerp(0.62, 1.06, gridGlide);
+        ? lerp(0.52, 0.86, gridGlide)
+        : lerp(0.62, 1.08, gridGlide);
       const gridStepX = cardSize * gridScale * CARD_ASPECT * 1.15;
       const gridStepY = cardSize * gridScale * 1.14;
       const gridCenterX = isMobile
-        ? lerp(vw * 0.02, 0, gridGlide)
-        : lerp(vw * 0.03, -vw * 0.10, gridGlide);
+        ? lerp(vw * 0.02, -vw * 0.04, gridGlide)
+        : lerp(vw * 0.02, -vw * 0.165, gridGlide);
       const gridCenterY = isMobile
         ? lerp(vh * 0.18, vh * 0.04, gridGlide)
         : lerp(vh * 0.18, vh * 0.04, gridGlide);
