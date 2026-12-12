@@ -1867,7 +1867,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         return { s, p, baseX, baseY, az, dist };
       });
 
-      const slotCount = Math.max(vw < 700 ? 20 : 36, rawEntries.length);
+      const slotCount = Math.max(vw < 700 ? 20 : 42, rawEntries.length);
       const slotAngles = Array.from(
         { length: slotCount },
         (_, i) => (i / slotCount) * Math.PI * 2,
@@ -2042,7 +2042,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       });
       ordered.sort((a, b) => a.distToGate - b.distToGate);
 
-      const cols = vw < 700 ? 4 : 6;
+      const cols = vw < 700 ? 4 : 7;
       const totalCards = ordered.length;
       const rows = Math.ceil(totalCards / cols);
 
@@ -2197,22 +2197,22 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       const tidalEnv =
         smootherstep(0.38, 0.46, pScroll) * (1 - smootherstep(0.71, 0.79, pScroll));
       const gridScale = isMobile
-        ? lerp(0.50, 0.82, gridGlide)
-        : lerp(0.56, 1.00, gridGlide);
+        ? lerp(0.50, 0.84, gridGlide)
+        : lerp(0.56, 0.98, gridGlide);
       const gridStepX = cardSize * gridScale * CARD_ASPECT * 1.07;
       const gridStepY = cardSize * gridScale * 1.07;
       const gridCenterX = isMobile
-        ? lerp(vw * 0.01, -vw * 0.04, gridGlide)
-        : lerp(vw * 0.01, -vw * 0.12, gridGlide);
+        ? lerp(vw * 0.0, -vw * 0.06, gridGlide)
+        : lerp(vw * 0.0, -vw * 0.24, gridGlide);
       const gridCenterY = isMobile
-        ? lerp(vh * 0.24, vh * 0.17, gridGlide) - vh * 0.02 * settleDown
-        : lerp(vh * 0.24, vh * 0.17, gridGlide) - vh * 0.02 * settleDown;
+        ? lerp(vh * 0.24, vh * 0.19, gridGlide)
+        : lerp(vh * 0.24, vh * 0.19, gridGlide);
       const gridCenterZ = isMobile
-        ? lerp(-340, -280, gridGlide) + 25 * settleDown
-        : lerp(-340, -275, gridGlide) + 30 * settleDown;
-      const gridRoll = lerp(0.10, 0.62, gridGlide);
-      const gridPitch = lerp(-0.98, -0.94, gridGlide);
-      const gridYaw = lerp(0.08, 0.26, gridGlide);
+        ? lerp(-340, -290, gridGlide) + 25 * settleDown
+        : lerp(-340, -290, gridGlide) + 30 * settleDown;
+      const gridRoll = lerp(0.10, 0.56, gridGlide);
+      const gridPitch = lerp(-0.98, -0.92, gridGlide);
+      const gridYaw = lerp(0.08, 0.24, gridGlide);
       const qGrid = mulQuat(
         quatFromRotVec([gridPitch, gridYaw, 0]),
         quatFromRotVec([0, 0, gridRoll]),

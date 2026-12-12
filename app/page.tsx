@@ -104,11 +104,11 @@ export default function Home() {
 
   // Right-half editorial panel fades in smoothly IN PLACE right as the final 3-4 cards lay down (0.68 -> 0.78),
   // matching Premotio's progressive character-by-character headline reveal (0.70 -> 0.85), staggered copy (0.81 -> 0.90), and CTA (0.87 -> 0.94)
-  const curtainP = smootherstep(0.68, 0.78, scrollP);
-  const copy1Style = editorialRevealStyle(scrollP, 0.81, 0.065);
-  const copy2Style = editorialRevealStyle(scrollP, 0.84, 0.065);
-  const ctaStyle = editorialRevealStyle(scrollP, 0.875, 0.065);
-  const ctaReady = scrollP > 0.9;
+  const curtainP = smootherstep(0.71, 0.78, scrollP);
+  const copy1Style = editorialRevealStyle(scrollP, 0.83, 0.065);
+  const copy2Style = editorialRevealStyle(scrollP, 0.86, 0.065);
+  const ctaStyle = editorialRevealStyle(scrollP, 0.89, 0.065);
+  const ctaReady = scrollP > 0.91;
 
   return (
     <main className="relative h-[900vh] w-full bg-[#f5f5f7] text-[#1d1d1f]">
@@ -132,17 +132,17 @@ export default function Home() {
               <EditorialHeadlineLine
                 text="Start with"
                 scrollP={scrollP}
-                start={0.70}
+                start={0.73}
               />
               <EditorialHeadlineLine
                 text="the good"
                 scrollP={scrollP}
-                start={0.745}
+                start={0.77}
               />
               <EditorialHeadlineLine
                 text="part"
                 scrollP={scrollP}
-                start={0.785}
+                start={0.81}
               />
             </h1>
 
