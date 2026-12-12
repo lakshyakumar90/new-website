@@ -2171,46 +2171,48 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
 
       // Bottom-tilted carousel: zooms as Row 1 arrives (0.38 -> 0.72) and glides continuously left in lockstep
       // while staying cleanly below & in front of the forming rows so upright cards never collide with settled rows
+      // Heroic, larger foreground cylinder cards (sc -> 0.96, cz -> 185) that shrink down smoothly
+      // to optimal compact tabletop size as they scatter into the flat Premotio grid
       const evalCylFrame = (p: number) => {
         const approach = smootherstep(0.38, 0.72, p);
         const leftSync = evalLeftGlide(p);
         const tiltX = lerp(0.20, 0.32, approach);
-        const r = clamp(Math.min(vw, vh) * lerp(0.24, 0.28, approach), 140, 265);
+        const r = clamp(Math.min(vw, vh) * lerp(0.25, 0.30, approach), 145, 285);
         const cx = vw < 768 ? 0 : lerp(0, -vw * 0.14, leftSync);
-        const cy = lerp(-vh * 0.04, -vh * 0.18, approach);
-        const cz = lerp(-140, 120, approach);
+        const cy = lerp(-vh * 0.03, -vh * 0.16, approach);
+        const cz = lerp(-120, 185, approach);
         const sc =
           vw < 700
-            ? lerp(0.54, 0.72, approach)
-            : lerp(0.62, 0.78, approach);
+            ? lerp(0.56, 0.78, approach)
+            : lerp(0.68, 0.96, approach);
         const rot = evalCylRot(p);
         return { r, cx, cy, cz, sc, rot, tiltX };
       };
 
-      // Premotio-style isometric diagonal tabletop: compact uniform cards, tight 1.07x gutters,
-      // steeper ~30 deg diagonal slant (roll 0.58, pitch -0.74, yaw 0.24), pulled back in Z so bottom cards never blow up
+      // Flat (sapaat) Premotio isometric tabletop: laid-back pitch (-0.98 -> -0.94), steeper ~32 deg diagonal slant (roll 0.62, yaw 0.26),
+      // compact uniform scattered cards (shrink from big cylinder cards down to optimal size), tight 1.07x gutters, zero top/right gaps
       const isMobile = vw < 768;
       const gridGlide = evalLeftGlide(pScroll);
-      const settleDown = smootherstep(0.66, 0.84, pScroll);
+      const settleDown = smootherstep(0.66, 0.80, pScroll);
       const tidalEnv =
-        smootherstep(0.38, 0.46, pScroll) * (1 - smootherstep(0.76, 0.85, pScroll));
+        smootherstep(0.38, 0.46, pScroll) * (1 - smootherstep(0.71, 0.79, pScroll));
       const gridScale = isMobile
         ? lerp(0.50, 0.82, gridGlide)
-        : lerp(0.60, 1.04, gridGlide);
+        : lerp(0.56, 1.00, gridGlide);
       const gridStepX = cardSize * gridScale * CARD_ASPECT * 1.07;
       const gridStepY = cardSize * gridScale * 1.07;
       const gridCenterX = isMobile
         ? lerp(vw * 0.01, -vw * 0.04, gridGlide)
-        : lerp(vw * 0.01, -vw * 0.125, gridGlide);
+        : lerp(vw * 0.01, -vw * 0.12, gridGlide);
       const gridCenterY = isMobile
-        ? lerp(vh * 0.24, vh * 0.16, gridGlide) - vh * 0.10 * settleDown
-        : lerp(vh * 0.24, vh * 0.16, gridGlide) - vh * 0.10 * settleDown;
+        ? lerp(vh * 0.24, vh * 0.17, gridGlide) - vh * 0.02 * settleDown
+        : lerp(vh * 0.24, vh * 0.17, gridGlide) - vh * 0.02 * settleDown;
       const gridCenterZ = isMobile
-        ? lerp(-340, -280, gridGlide) + 30 * settleDown
-        : lerp(-340, -270, gridGlide) + 35 * settleDown;
-      const gridRoll = lerp(0.10, 0.58, gridGlide);
-      const gridPitch = lerp(-0.88, -0.74, gridGlide);
-      const gridYaw = lerp(0.08, 0.24, gridGlide);
+        ? lerp(-340, -280, gridGlide) + 25 * settleDown
+        : lerp(-340, -275, gridGlide) + 30 * settleDown;
+      const gridRoll = lerp(0.10, 0.62, gridGlide);
+      const gridPitch = lerp(-0.98, -0.94, gridGlide);
+      const gridYaw = lerp(0.08, 0.26, gridGlide);
       const qGrid = mulQuat(
         quatFromRotVec([gridPitch, gridYaw, 0]),
         quatFromRotVec([0, 0, gridRoll]),
@@ -2311,8 +2313,8 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
 
         // 2-stage flat-sloped wavy canopy orientation matching the isometric diagonal plane
         const qCanopy = mulQuat(
-          quatFromRotVec([-0.96, 0.10 + 0.14 * peelWave, 0]),
-          quatFromRotVec([0, 0, lerp(0.12, 0.56, gridGlide)]),
+          quatFromRotVec([-1.08, 0.10 + 0.14 * peelWave, 0]),
+          quatFromRotVec([0, 0, lerp(0.12, 0.60, gridGlide)]),
         );
         const qBase =
           uPeel <= 1e-4

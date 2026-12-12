@@ -15,8 +15,8 @@ const smootherstep = (e0: number, e1: number, x: number) => {
 function editorialRevealStyle(scrollP: number, start: number, span: number) {
   const t = clamp01((scrollP - start) / span);
   const ease = 1 - Math.pow(1 - t, 3);
-  const yPct = (1 - ease) * 105;
-  const opacity = smootherstep(0, 0.55, t);
+  const yPct = (1 - ease) * 90;
+  const opacity = smootherstep(0, 0.65, t);
   return {
     opacity,
     transform: `translate3d(0, ${yPct.toFixed(2)}%, 0)`,
@@ -24,33 +24,41 @@ function editorialRevealStyle(scrollP: number, start: number, span: number) {
   };
 }
 
-// Per-word staggered scroll-scrubbed mask reveal for the editorial display headline
+// Per-character progressive in-place reveal matching Premotio ("Start with / the good / part")
 function EditorialHeadlineLine({
   text,
   scrollP,
   start,
-  wordStep = 0.018,
-  wordSpan = 0.065,
+  charStep = 0.0045,
+  charSpan = 0.038,
 }: {
   text: string;
   scrollP: number;
   start: number;
-  wordStep?: number;
-  wordSpan?: number;
+  charStep?: number;
+  charSpan?: number;
 }) {
-  const words = text.split(" ");
+  const chars = Array.from(text);
   return (
-    <span className="block overflow-hidden pb-[0.12em] -mb-[0.12em]">
-      {words.map((word, idx) => (
-        <span
-          key={idx}
-          className="inline-block"
-          style={editorialRevealStyle(scrollP, start + idx * wordStep, wordSpan)}
-        >
-          {word}
-          {idx < words.length - 1 ? "\u00A0" : ""}
-        </span>
-      ))}
+    <span className="block">
+      {chars.map((ch, idx) => {
+        const t = clamp01((scrollP - (start + idx * charStep)) / charSpan);
+        const opacity = smootherstep(0, 1, t);
+        const yPx = (1 - opacity) * 8;
+        return (
+          <span
+            key={idx}
+            className="inline-block"
+            style={{
+              opacity,
+              transform: `translate3d(0, ${yPx.toFixed(2)}px, 0)`,
+              willChange: "transform, opacity",
+            }}
+          >
+            {ch === " " ? "\u00A0" : ch}
+          </span>
+        );
+      })}
     </span>
   );
 }
@@ -94,44 +102,47 @@ export default function Home() {
     }
   }, []);
 
-  // Crisp right-half panel enters right as the final cards settle into the left diagonal grid (0.78 -> 0.88),
-  // followed seamlessly by the architectural headline, two-column editorial copy, and CTA (0.81 -> 0.98)
-  const curtainP = smootherstep(0.78, 0.88, scrollP);
-  const copy1Style = editorialRevealStyle(scrollP, 0.88, 0.06);
-  const copy2Style = editorialRevealStyle(scrollP, 0.905, 0.06);
-  const ctaStyle = editorialRevealStyle(scrollP, 0.925, 0.055);
-  const ctaReady = scrollP > 0.94;
+  // Right-half editorial panel fades in smoothly IN PLACE right as the final 3-4 cards lay down (0.68 -> 0.78),
+  // matching Premotio's progressive character-by-character headline reveal (0.70 -> 0.85), staggered copy (0.81 -> 0.90), and CTA (0.87 -> 0.94)
+  const curtainP = smootherstep(0.68, 0.78, scrollP);
+  const copy1Style = editorialRevealStyle(scrollP, 0.81, 0.065);
+  const copy2Style = editorialRevealStyle(scrollP, 0.84, 0.065);
+  const ctaStyle = editorialRevealStyle(scrollP, 0.875, 0.065);
+  const ctaReady = scrollP > 0.9;
 
   return (
     <main className="relative h-[900vh] w-full bg-[#f5f5f7] text-[#1d1d1f]">
       <div className="sticky top-0 h-dvh w-full overflow-hidden">
         <CanvasHero onScrollProgress={handleScrollProgress} />
 
-        {/* Crisp right-half editorial panel with clean vertical split edge matching Premotio */}
+        {/* Premotio-matched right-half editorial panel: fades smoothly in place with a soft left edge */}
         <aside
           aria-hidden={curtainP < 0.02}
-          className="pointer-events-none absolute inset-y-0 right-0 z-20 flex w-full flex-col justify-center bg-[#f5f5f7] px-8 pt-24 pb-12 sm:px-14 md:w-[50.5%] lg:px-20 xl:px-24"
+          className="pointer-events-none absolute inset-y-0 right-0 z-20 flex w-full flex-col justify-center px-8 pt-24 pb-12 sm:px-14 md:w-[51.5%] lg:px-20 xl:px-24"
           style={{
-            transform: `translate3d(${((1 - curtainP) * 100).toFixed(3)}%, 0, 0)`,
+            background:
+              "linear-gradient(to right, rgba(245,245,247,0) 0%, #f5f5f7 32px, #f5f5f7 100%)",
+            opacity: curtainP,
             pointerEvents: ctaReady ? "auto" : "none",
+            willChange: "opacity",
           }}
         >
-          <div className="w-full max-w-[520px]">
+          <div className="w-full max-w-[520px] pl-4">
             <h1 className="text-[clamp(3rem,6.1vw,5.4rem)] font-medium leading-[0.95] tracking-[-0.042em] text-[#141416]">
               <EditorialHeadlineLine
                 text="Start with"
                 scrollP={scrollP}
-                start={0.805}
+                start={0.70}
               />
               <EditorialHeadlineLine
                 text="the good"
                 scrollP={scrollP}
-                start={0.835}
+                start={0.745}
               />
               <EditorialHeadlineLine
                 text="part"
                 scrollP={scrollP}
-                start={0.865}
+                start={0.785}
               />
             </h1>
 
