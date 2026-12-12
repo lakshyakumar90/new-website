@@ -104,11 +104,11 @@ export default function Home() {
 
   // Solid crisp right-half editorial panel slides smoothly from right to left (0.71 -> 0.82) with no left-edge blur/feather,
   // paired with progressive headline reveal (0.76 -> 0.87), staggered copy (0.84 -> 0.92), and CTA (0.89 -> 0.95)
-  const curtainP = smootherstep(0.71, 0.82, scrollP);
-  const copy1Style = editorialRevealStyle(scrollP, 0.84, 0.065);
-  const copy2Style = editorialRevealStyle(scrollP, 0.87, 0.065);
-  const ctaStyle = editorialRevealStyle(scrollP, 0.90, 0.06);
-  const ctaReady = scrollP > 0.92;
+  const curtainP = smootherstep(0.62, 0.74, scrollP);
+  const copy1Style = editorialRevealStyle(scrollP, 0.77, 0.065);
+  const copy2Style = editorialRevealStyle(scrollP, 0.80, 0.065);
+  const ctaStyle = editorialRevealStyle(scrollP, 0.835, 0.06);
+  const ctaReady = scrollP > 0.86;
 
   return (
     <main className="relative h-[900vh] w-full bg-[#f5f5f7] text-[#1d1d1f]">
@@ -130,17 +130,17 @@ export default function Home() {
               <EditorialHeadlineLine
                 text="Start with"
                 scrollP={scrollP}
-                start={0.76}
+                start={0.67}
               />
               <EditorialHeadlineLine
                 text="the good"
                 scrollP={scrollP}
-                start={0.795}
+                start={0.705}
               />
               <EditorialHeadlineLine
                 text="part"
                 scrollP={scrollP}
-                start={0.83}
+                start={0.74}
               />
             </h1>
 

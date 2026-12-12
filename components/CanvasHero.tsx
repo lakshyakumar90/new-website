@@ -1916,7 +1916,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
 
         // Slower, graceful circle formation (0.07 -> 0.44) after portal smoothly coasts to a halt
         const distNorm = clamp(e.dist / maxDist, 0, 1);
-        const gatherStart = lerp(0.07, 0.22, Math.pow(distNorm, 0.85));
+        const gatherStart = lerp(0.05, 0.14, Math.pow(distNorm, 0.85));
 
         cards.push({
           sheetRef: e.s,
@@ -1936,7 +1936,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           isFill: false,
           slotAngle: slotAngles[slotIdx],
           gatherStart,
-          gatherDur: 0.20,
+          gatherDur: 0.15,
           peelOrder: 0,
           peelStart: 0.38,
           peelDur: 0.12,
@@ -2002,8 +2002,8 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           angle: ang,
           isFill: true,
           slotAngle: ang,
-          gatherStart: 0.11 + (fillIdx % 8) * 0.013,
-          gatherDur: 0.20,
+          gatherStart: 0.06 + (fillIdx % 8) * 0.010,
+          gatherDur: 0.15,
           peelOrder: 0,
           peelStart: 0.38,
           peelDur: 0.12,
@@ -2062,8 +2062,8 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         const frac = distToGate / (Math.PI * 2);
         card.peelOrder = order;
         // Earlier right-side wavy scattering runs 0.38 -> 0.72, settling cleanly before the right panel arrives
-        card.peelStart = 0.38 + frac * 0.34;
-        card.peelDur = 0.075;
+        card.peelStart = 0.30 + frac * 0.38;
+        card.peelDur = 0.085;
         const cell = gridCells[order];
         card.gridCol = cell.col - (cols - 1) * 0.5;
         card.gridRow = cell.row - (rows - 1) * 0.5;
@@ -2157,24 +2157,22 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       // 0.26 -> 0.38: smooth intact cylinder spin (+0.85 rad) as circle locks in
       // 0.38 -> 0.72: full 2*PI rotation feeding cards cleanly from front -> visible right-hand side
       const evalCylRot = (p: number) => {
-        const preRot = smootherstep(0.26, 0.38, p) * 0.85;
-        const peelRot = clamp((p - 0.38) / 0.34, 0, 1) * Math.PI * 2;
+        const preRot = smootherstep(0.22, 0.30, p) * 0.85;
+        const peelRot = clamp((p - 0.30) / 0.38, 0, 1) * Math.PI * 2;
         return preRot + peelRot;
       };
 
-      // Continuous ease-out left glide (0.42 -> 0.78) shared by BOTH the cylinder and the scattered rows:
-      // avoids smootherstep's dead-zone stall + sudden late jump so the ring and rows drift smoothly left together from Row 2 onward
+      // Continuous ease-out left glide (0.38 -> 0.72) shared by BOTH the cylinder and the scattered rows:
+      // Row 1-2 scatter DEAD CENTER above the ring (0.30 -> 0.38), then ring and rows glide smoothly left together
       const evalLeftGlide = (p: number) => {
-        const t = clamp((p - 0.42) / 0.36, 0, 1);
+        const t = clamp((p - 0.38) / 0.34, 0, 1);
         return 1 - Math.pow(1 - t, 1.35);
       };
 
-      // Bottom-tilted carousel: zooms as Row 1 arrives (0.38 -> 0.72) and glides continuously left in lockstep
-      // while staying cleanly below & in front of the forming rows so upright cards never collide with settled rows
       // Heroic, larger foreground cylinder cards (sc -> 0.96, cz -> 185) that shrink down smoothly
       // to optimal compact tabletop size as they scatter into the flat Premotio grid
       const evalCylFrame = (p: number) => {
-        const approach = smootherstep(0.38, 0.72, p);
+        const approach = smootherstep(0.30, 0.68, p);
         const leftSync = evalLeftGlide(p);
         const tiltX = lerp(0.20, 0.32, approach);
         const r = clamp(Math.min(vw, vh) * lerp(0.25, 0.30, approach), 145, 285);
@@ -2193,9 +2191,9 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       // compact uniform scattered cards (shrink from big cylinder cards down to optimal size), tight 1.07x gutters, zero top/right gaps
       const isMobile = vw < 768;
       const gridGlide = evalLeftGlide(pScroll);
-      const settleDown = smootherstep(0.66, 0.80, pScroll);
+      const settleDown = smootherstep(0.60, 0.76, pScroll);
       const tidalEnv =
-        smootherstep(0.38, 0.46, pScroll) * (1 - smootherstep(0.71, 0.79, pScroll));
+        smootherstep(0.30, 0.38, pScroll) * (1 - smootherstep(0.72, 0.82, pScroll));
       const gridScale = isMobile
         ? lerp(0.50, 0.84, gridGlide)
         : lerp(0.56, 0.98, gridGlide);
@@ -2269,7 +2267,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         const localGrid: Vec3 = [
           c.gridCol * gridStepX,
           -c.gridRow * gridStepY,
-          tidalWave * 42,
+          tidalWave * 48,
         ];
         const rotGrid = rotateByQuat(qGrid, localGrid);
         const gridPos: Vec3 = [
@@ -2288,14 +2286,14 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         // Flat-gliding wavy Quadratic Bezier halo arching cleanly above the cylinder toward Contact and into the sloped grid
         const peelArc = Math.sin(uPeel * Math.PI);
         const peelWave = Math.sin(uPeel * Math.PI * 2);
-        const ctrlX = lerp(posGather[0], gridPos[0], 0.42) + vw * 0.07 + peelWave * 16;
+        const ctrlX = lerp(posGather[0], gridPos[0], 0.42) + vw * 0.07 + peelWave * 18;
         const ctrlY =
           clamp(
-            Math.max(posGather[1], gridPos[1]) + vh * 0.10,
-            -vh * 0.04,
-            vh * 0.30,
+            Math.max(posGather[1], gridPos[1]) + vh * 0.14,
+            vh * 0.02,
+            vh * 0.34,
           ) +
-          peelWave * 10;
+          peelWave * 16;
         const ctrlZ = lerp(posGather[2], gridPos[2], 0.5);
 
         const invP = 1 - uPeel;
@@ -2352,8 +2350,8 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         const cylBend = 0.14 * Math.sin(theta + cf.rot * 0.5);
         const swoopBow = gatherArc * 0.24 * (Math.sin(theta) >= 0 ? 1 : -1);
         // Curvy & wavy throughout the scatter, then smoothly settles COMPLETELY STILL when the right white panel arrives!
-        const peelBow = peelArc * 0.56 + peelWave * 0.16;
-        const waveBend = tidalEnv * (0.28 + 0.16 * tidalWave);
+        const peelBow = peelArc * 0.74 + peelWave * 0.22;
+        const waveBend = tidalEnv * (0.36 + 0.20 * tidalWave);
         const prePeelBend = lerp(c.baseBend, cylBend, uGather) + swoopBow;
         const bend =
           lerp(prePeelBend, 0.04, uPeel) +
