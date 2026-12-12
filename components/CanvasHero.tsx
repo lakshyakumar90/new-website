@@ -1983,11 +1983,11 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         const rz0 = initR * Math.cos(ang);
         const farZ = initCz + rz0 * initCosTilt;
         const farM = FOCAL_V / Math.max(10, FOCAL_V - farZ);
-        const radialScale = 2.8 + ((fillIdx * 0.31) % 0.65);
-        const farWorldX = initR * Math.sin(ang) * radialScale;
-        const farWorldY = initCy - rz0 * initSinTilt * radialScale;
-        const farX = farWorldX * farM;
-        const farY = -farWorldY * farM;
+        const edgeBoost = 0.88 + ((fillIdx * 0.13) % 0.28);
+        const farX = Math.sin(ang) * vw * edgeBoost;
+        const farY = Math.cos(ang) * vh * edgeBoost;
+        const farWorldX = farX / farM;
+        const farWorldY = -farY / farM;
         const farRoll = ((fillIdx % 2 === 0 ? 1 : -1) * (0.18 + (fillIdx % 3) * 0.08));
         const farQ = mulQuat(
           quatFromRotVec([initTilt, 0, 0]),
@@ -2183,9 +2183,9 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         const leftSync = evalLeftGlide(p);
         const tiltX = lerp(0.20, 0.32, approach);
         const r = clamp(Math.min(vw, vh) * lerp(0.25, 0.30, approach), 145, 285);
-        const cx = vw < 768 ? 0 : lerp(0, -vw * 0.14, leftSync);
-        const cy = lerp(-vh * 0.03, -vh * 0.16, approach);
-        const cz = lerp(-120, 185, approach);
+        const cx = vw < 768 ? 0 : lerp(0, -vw * 0.06, leftSync);
+        const cy = lerp(-vh * 0.03, -vh * 0.28, approach);
+        const cz = lerp(-120, 160, approach);
         const sc =
           vw < 700
             ? lerp(0.56, 0.78, approach)
@@ -2404,7 +2404,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
 
         const size = cardSize * lerp(lerp(1.0, cf.sc, uGather), gridScale, smootherstep(0.28, 1.0, uPeel));
         const corner = lerp(0.042 * smootherstep(0.1, 0.65, uGather), 0.052, uPeel);
-        const alpha = c.isFill ? smootherstep(0.15, 0.55, uGather) : 1.0;
+        const alpha = c.isFill ? smootherstep(0.0, 0.22, uGather) : 1.0;
 
         // Release torus-tube wrap cleanly as soon as the card begins gathering
         const keepTube = c.tubeActive && uGather < 0.99;
