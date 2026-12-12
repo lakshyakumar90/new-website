@@ -102,47 +102,45 @@ export default function Home() {
     }
   }, []);
 
-  // Right-half editorial panel fades in smoothly IN PLACE right as the final 3-4 cards lay down (0.68 -> 0.78),
-  // matching Premotio's progressive character-by-character headline reveal (0.70 -> 0.85), staggered copy (0.81 -> 0.90), and CTA (0.87 -> 0.94)
-  const curtainP = smootherstep(0.71, 0.78, scrollP);
-  const copy1Style = editorialRevealStyle(scrollP, 0.83, 0.065);
-  const copy2Style = editorialRevealStyle(scrollP, 0.86, 0.065);
-  const ctaStyle = editorialRevealStyle(scrollP, 0.89, 0.065);
-  const ctaReady = scrollP > 0.91;
+  // Solid crisp right-half editorial panel slides smoothly from right to left (0.71 -> 0.82) with no left-edge blur/feather,
+  // paired with progressive headline reveal (0.76 -> 0.87), staggered copy (0.84 -> 0.92), and CTA (0.89 -> 0.95)
+  const curtainP = smootherstep(0.71, 0.82, scrollP);
+  const copy1Style = editorialRevealStyle(scrollP, 0.84, 0.065);
+  const copy2Style = editorialRevealStyle(scrollP, 0.87, 0.065);
+  const ctaStyle = editorialRevealStyle(scrollP, 0.90, 0.06);
+  const ctaReady = scrollP > 0.92;
 
   return (
     <main className="relative h-[900vh] w-full bg-[#f5f5f7] text-[#1d1d1f]">
       <div className="sticky top-0 h-dvh w-full overflow-hidden">
         <CanvasHero onScrollProgress={handleScrollProgress} />
 
-        {/* Premotio-matched right-half editorial panel: fades smoothly in place with a soft left edge */}
+        {/* Crisp solid right-half editorial panel sliding cleanly from right to left */}
         <aside
           aria-hidden={curtainP < 0.02}
-          className="pointer-events-none absolute inset-y-0 right-0 z-20 flex w-full flex-col justify-center px-8 pt-24 pb-12 sm:px-14 md:w-[51.5%] lg:px-20 xl:px-24"
+          className="pointer-events-none absolute inset-y-0 right-0 z-20 flex w-full flex-col justify-center bg-[#f5f5f7] px-8 pt-24 pb-12 sm:px-14 md:w-[50.5%] lg:px-20 xl:px-24"
           style={{
-            background:
-              "linear-gradient(to right, rgba(245,245,247,0) 0%, #f5f5f7 32px, #f5f5f7 100%)",
-            opacity: curtainP,
+            transform: `translate3d(${((1 - curtainP) * 100).toFixed(3)}%, 0, 0)`,
             pointerEvents: ctaReady ? "auto" : "none",
-            willChange: "opacity",
+            willChange: "transform",
           }}
         >
-          <div className="w-full max-w-[520px] pl-4">
+          <div className="w-full max-w-[520px]">
             <h1 className="text-[clamp(3rem,6.1vw,5.4rem)] font-medium leading-[0.95] tracking-[-0.042em] text-[#141416]">
               <EditorialHeadlineLine
                 text="Start with"
                 scrollP={scrollP}
-                start={0.73}
+                start={0.76}
               />
               <EditorialHeadlineLine
                 text="the good"
                 scrollP={scrollP}
-                start={0.77}
+                start={0.795}
               />
               <EditorialHeadlineLine
                 text="part"
                 scrollP={scrollP}
-                start={0.81}
+                start={0.83}
               />
             </h1>
 
