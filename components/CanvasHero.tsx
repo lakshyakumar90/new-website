@@ -1916,7 +1916,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
 
         // Slower, graceful circle formation (0.07 -> 0.44) after portal smoothly coasts to a halt
         const distNorm = clamp(e.dist / maxDist, 0, 1);
-        const gatherStart = lerp(0.05, 0.14, Math.pow(distNorm, 0.85));
+        const gatherStart = lerp(0.03, 0.10, Math.pow(distNorm, 0.85));
 
         cards.push({
           sheetRef: e.s,
@@ -1936,7 +1936,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           isFill: false,
           slotAngle: slotAngles[slotIdx],
           gatherStart,
-          gatherDur: 0.15,
+          gatherDur: 0.19,
           peelOrder: 0,
           peelStart: 0.38,
           peelDur: 0.12,
@@ -1974,11 +1974,11 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       for (let slotIdx = 0; slotIdx < slotCount; slotIdx++) {
         if (usedSlots.has(slotIdx)) continue;
         const ang = slotAngles[slotIdx];
-        const farFrac = 1.08 + ((fillIdx * 0.37) % 0.36);
+        const farFrac = 1.70 + ((fillIdx * 0.37) % 0.45);
         const farDist = halfDiag * farFrac;
         const farX = Math.sin(ang) * farDist;
         const farY = Math.cos(ang) * farDist;
-        const farZ = -160 + 180 * Math.cos(ang);
+        const farZ = -140 + 200 * Math.cos(ang);
         const farM = FOCAL_V / Math.max(10, FOCAL_V - farZ);
         const farRoll = ((fillIdx % 2 === 0 ? 1 : -1) * (0.28 + (fillIdx % 3) * 0.14));
         const farQ = mulQuat(
@@ -2002,8 +2002,8 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           angle: ang,
           isFill: true,
           slotAngle: ang,
-          gatherStart: 0.06 + (fillIdx % 8) * 0.010,
-          gatherDur: 0.15,
+          gatherStart: 0.04 + (fillIdx % 8) * 0.009,
+          gatherDur: 0.19,
           peelOrder: 0,
           peelStart: 0.38,
           peelDur: 0.12,
@@ -2046,13 +2046,12 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       const totalCards = ordered.length;
       const rows = Math.ceil(totalCards / cols);
 
-      // Serpentine row fill (L->R on even rows, R->L on odd rows) so consecutive rows continue smoothly
-      // without row-wrap crossings across newly landed cards
+      // Strict LEFT-to-RIGHT fill on every row: since cards peel from the right rim, each newly peeling card
+      // lands cleanly to the right of earlier cards and the final cards settle directly into the open bottom-right corner
       const gridCells: { col: number; row: number }[] = [];
       for (let row = 0; row < rows; row++) {
-        for (let i = 0; i < cols; i++) {
+        for (let col = 0; col < cols; col++) {
           if (gridCells.length >= totalCards) break;
-          const col = row % 2 === 0 ? i : cols - 1 - i;
           gridCells.push({ col, row });
         }
       }
@@ -2175,9 +2174,9 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         const approach = smootherstep(0.30, 0.68, p);
         const leftSync = evalLeftGlide(p);
         const tiltX = lerp(0.20, 0.32, approach);
-        const r = clamp(Math.min(vw, vh) * lerp(0.27, 0.31, approach), 155, 300);
-        const cx = vw < 768 ? 0 : lerp(0, -vw * 0.14, leftSync);
-        const cy = lerp(-vh * 0.03, -vh * 0.17, approach);
+        const r = clamp(Math.min(vw, vh) * lerp(0.27, 0.30, approach), 155, 290);
+        const cx = vw < 768 ? 0 : lerp(0, -vw * 0.08, leftSync);
+        const cy = lerp(-vh * 0.04, -vh * 0.25, approach);
         const cz = lerp(-120, 145, approach);
         const sc =
           vw < 700
@@ -2203,8 +2202,8 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         ? lerp(vw * 0.0, -vw * 0.06, gridGlide)
         : lerp(vw * 0.0, -vw * 0.17, gridGlide);
       const gridCenterY = isMobile
-        ? lerp(vh * 0.24, vh * 0.22, gridGlide)
-        : lerp(vh * 0.24, vh * 0.23, gridGlide);
+        ? lerp(vh * 0.26, vh * 0.22, gridGlide)
+        : lerp(vh * 0.28, vh * 0.23, gridGlide);
       const gridCenterZ = isMobile
         ? lerp(-340, -270, gridGlide) + 25 * settleDown
         : lerp(-340, -265, gridGlide) + 30 * settleDown;
@@ -2251,7 +2250,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
 
         // Smooth magnetic swoop from frozen portal (or far outer edge) into cylinder slot
         const gatherArc = Math.sin(uGather * Math.PI);
-        const arcLiftZ = gatherArc * (Math.cos(theta) >= 0 ? 28 : -28);
+        const arcLiftZ = 0;
         const posGather: Vec3 = [
           lerp(c.baseWorld[0], cylPos[0], uGather),
           lerp(c.baseWorld[1], cylPos[1], uGather),
@@ -2397,7 +2396,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
 
         const size = cardSize * lerp(lerp(1.0, cf.sc, uGather), gridScale, smootherstep(0.28, 1.0, uPeel));
         const corner = lerp(0.042 * smootherstep(0.1, 0.65, uGather), 0.052, uPeel);
-        const alpha = c.isFill ? smootherstep(0.02, 0.22, uGather) : 1.0;
+        const alpha = c.isFill ? smootherstep(0.18, 0.58, uGather) : 1.0;
 
         // Release torus-tube wrap cleanly as soon as the card begins gathering
         const keepTube = c.tubeActive && uGather < 0.99;
