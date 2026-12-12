@@ -1867,7 +1867,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         return { s, p, baseX, baseY, az, dist };
       });
 
-      const slotCount = Math.max(vw < 700 ? 20 : 42, rawEntries.length);
+      const slotCount = Math.max(vw < 700 ? 20 : 48, rawEntries.length);
       const slotAngles = Array.from(
         { length: slotCount },
         (_, i) => (i / slotCount) * Math.PI * 2,
@@ -2042,7 +2042,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       });
       ordered.sort((a, b) => a.distToGate - b.distToGate);
 
-      const cols = vw < 700 ? 4 : 7;
+      const cols = vw < 700 ? 4 : 8;
       const totalCards = ordered.length;
       const rows = Math.ceil(totalCards / cols);
 
@@ -2196,15 +2196,15 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         smootherstep(0.30, 0.38, pScroll) * (1 - smootherstep(0.72, 0.82, pScroll));
       const gridScale = isMobile
         ? lerp(0.50, 0.84, gridGlide)
-        : lerp(0.56, 0.98, gridGlide);
+        : lerp(0.56, 1.02, gridGlide);
       const gridStepX = cardSize * gridScale * CARD_ASPECT * 1.07;
       const gridStepY = cardSize * gridScale * 1.07;
       const gridCenterX = isMobile
         ? lerp(vw * 0.0, -vw * 0.06, gridGlide)
-        : lerp(vw * 0.0, -vw * 0.24, gridGlide);
+        : lerp(vw * 0.0, -vw * 0.19, gridGlide);
       const gridCenterY = isMobile
-        ? lerp(vh * 0.24, vh * 0.19, gridGlide)
-        : lerp(vh * 0.24, vh * 0.19, gridGlide);
+        ? lerp(vh * 0.24, vh * 0.22, gridGlide)
+        : lerp(vh * 0.24, vh * 0.24, gridGlide);
       const gridCenterZ = isMobile
         ? lerp(-340, -290, gridGlide) + 25 * settleDown
         : lerp(-340, -290, gridGlide) + 30 * settleDown;

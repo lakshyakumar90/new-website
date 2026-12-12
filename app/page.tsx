@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import CanvasHero from "@/components/CanvasHero";
 
 const NAV_LINKS = ["Work", "Studio", "Contact"] as const;
@@ -92,7 +92,41 @@ function RollNavLink({ label, href }: { label: string; href: string }) {
 
 export default function Home() {
   const [scrollP, setScrollP] = useState(0);
+  const [navVisible, setNavVisible] = useState(true);
   const lastReportedRef = useRef(-1);
+  const lastScrollYRef = useRef(0);
+  const navHoverRef = useRef(false);
+
+  useEffect(() => {
+    lastScrollYRef.current = window.scrollY;
+
+    const handleScroll = () => {
+      const y = window.scrollY;
+      const delta = y - lastScrollYRef.current;
+      lastScrollYRef.current = y;
+
+      if (y < 24 || navHoverRef.current) {
+        setNavVisible(true);
+      } else if (delta > 4) {
+        setNavVisible(false);
+      } else if (delta < -4) {
+        setNavVisible(true);
+      }
+    };
+
+    const handleMouseMove = (e: MouseEvent) => {
+      if (e.clientY <= 84) {
+        setNavVisible(true);
+      }
+    };
+
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    window.addEventListener("mousemove", handleMouseMove, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", handleScroll);
+      window.removeEventListener("mousemove", handleMouseMove);
+    };
+  }, []);
 
   const handleScrollProgress = useCallback((p: number) => {
     const quantized = Math.round(p * 1000) / 1000;
@@ -182,9 +216,24 @@ export default function Home() {
         </aside>
       </div>
 
-      {/* Minimal floating frosted pill header */}
-      <header className="pointer-events-none fixed inset-x-4 top-5 z-30 mx-auto max-w-6xl sm:inset-x-8">
-        <div className="pointer-events-auto flex h-[50px] items-center justify-between rounded-full border border-[#1d1d1f]/10 bg-white/50 px-5 backdrop-blur-[9px]">
+      {/* Minimal floating frosted pill header: hides on scroll down, reveals on scroll up or top hover */}
+      <header
+        className={`pointer-events-none fixed inset-x-4 top-5 z-30 mx-auto max-w-6xl transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:inset-x-8 ${
+          navVisible ? "translate-y-0 opacity-100" : "-translate-y-[140%] opacity-0"
+        }`}
+      >
+        <div
+          onMouseEnter={() => {
+            navHoverRef.current = true;
+            setNavVisible(true);
+          }}
+          onMouseLeave={() => {
+            navHoverRef.current = false;
+          }}
+          className={`flex h-[50px] items-center justify-between rounded-full border border-[#1d1d1f]/10 bg-white/50 px-5 backdrop-blur-[9px] ${
+            navVisible ? "pointer-events-auto" : "pointer-events-none"
+          }`}
+        >
           <a
             href="#"
             className="text-sm font-bold tracking-[0.18em] uppercase"
