@@ -6,6 +6,24 @@ import CanvasHero, { CATEGORY_START, CATEGORY_STEP, TRACK_END } from "@/componen
 const categories = ["Carousels", "Rings", "Grids", "Rolls", "Fields", "Reveals", "Trails"];
 const NAV_LINKS = ["Work", "Studio", "Contact"] as const;
 
+const EDITOR_STEPS = [
+  {
+    num: "01",
+    title: "Swap the media",
+    copy: "Drop in your pictures or clips. The movement stays as it is.",
+  },
+  {
+    num: "02",
+    title: "Add type",
+    copy: "Titles or a logo in any of 1,900+ fonts, animated in and out.",
+  },
+  {
+    num: "03",
+    title: "Change the background",
+    copy: "A solid fill, a gradient or your own picture behind the cards.",
+  },
+] as const;
+
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const smootherstep = (e0: number, e1: number, x: number) => {
   const t = clamp01((x - e0) / (e1 - e0));
@@ -141,9 +159,12 @@ export default function Home() {
   const stage = (scrollP - CATEGORY_START) / CATEGORY_STEP;
   const cursor = Math.min(6, Math.max(0, stage));
   const opening = 1 - smootherstep(0.015, 0.135, scrollP);
-  const entry = smootherstep(1.435, 1.54, scrollP) * (1 - smootherstep(2.96, 3.16, scrollP));
-  const slogan = smootherstep(3.08, 3.28, scrollP);
-  const editor = smootherstep(3.44, TRACK_END, scrollP);
+  const presetsVisible = smootherstep(1.42, 1.52, scrollP) * (1 - smootherstep(2.96, 3.14, scrollP));
+  const sloganP = clamp01((scrollP - 3.04) / 0.42);
+  const sloganOpacity =
+    smootherstep(3.04, 3.12, scrollP) * (1 - smootherstep(3.38, 3.46, scrollP));
+  const sloganX = 72 - sloganP * 180;
+  const editor = smootherstep(3.38, TRACK_END, scrollP);
   const exit = smootherstep(1.015, 1.16, scrollP);
   const curtainP = smootherstep(0.62, 0.74, scrollP);
   const copy1Style = editorialRevealStyle(scrollP, 0.77, 0.065);
@@ -158,42 +179,155 @@ export default function Home() {
     <main className="relative w-full bg-[#f5f5f7] text-[#1d1d1f]">
       <section data-hero-track className="relative" style={{ height: `${100 + TRACK_END * 600}dvh` }}>
         {categories.map((label, i) => (
-          <div key={label} id={i ? label.toLowerCase() : "work"} className="absolute"
-            style={{ top: `${600 * (CATEGORY_START + i * CATEGORY_STEP)}dvh` }} />
+          <div
+            key={label}
+            id={i ? label.toLowerCase() : "work"}
+            className="absolute"
+            style={{ top: `${600 * (CATEGORY_START + i * CATEGORY_STEP)}dvh` }}
+          />
         ))}
         <div className="sticky top-0 h-dvh w-full overflow-hidden">
-          <div className="motion-stage absolute inset-0" style={{
-            "--sheet": curtainP * (1 - exit),
-            "--preview-inset": `${53 + 5 * smootherstep(0.18, 0.82, stage)}%`,
-            "--crop": smootherstep(1.385, 1.50, scrollP) * (1 - smootherstep(2.98, 3.18, scrollP)),
-          } as React.CSSProperties}>
+          {/* Premotio-style split Editor Showcase (z-10 behind transparent WebGL cards so cards land inside the editor stage) */}
+          <section
+            className="editor-showcase"
+            aria-label="Motion editor preview"
+            aria-hidden={editor < 0.02}
+            style={{
+              opacity: smootherstep(0.02, 0.25, editor),
+              visibility: editor < 0.01 ? "hidden" : "visible",
+              pointerEvents: editor > 0.75 ? "auto" : "none",
+            }}
+          >
+            <div
+              className="editor-frame"
+              style={{
+                transform: `translate3d(${(1 - editor) * -32}%, ${(1 - editor) * 18}%, 0) scale(${0.92 + 0.08 * editor})`,
+              }}
+            >
+              <div className="editor-app">
+                <div className="editor-app__top">
+                  <span className="tracking-[0.14em] uppercase">
+                    Newww<span className="text-[#d81f26]">.</span>
+                  </span>
+                  <span className="rounded-full bg-[#f4f4f5] px-2.5 py-0.5 text-[10px] text-[#52525b]">
+                    Card Stack · 16:9
+                  </span>
+                  <span className="rounded-full bg-[#18181b] px-2.5 py-0.5 text-[10px] text-white">
+                    Export
+                  </span>
+                </div>
+                <div className="editor-app__body">
+                  <div className="editor-app__rail" aria-hidden="true">
+                    <span className="editor-app__thumb" style={{ background: "#18181b" }} />
+                    <span className="editor-app__thumb" style={{ background: "#c81d25" }} />
+                    <span className="editor-app__thumb" style={{ background: "#e5e5e5" }} />
+                    <span className="editor-app__thumb" style={{ background: "#3b82f6" }} />
+                  </div>
+                  <div className="editor-app__canvas" aria-hidden="true" />
+                  <div className="editor-app__inspector" aria-hidden="true">
+                    <span className="font-semibold text-[#18181b]">Motion</span>
+                    <div>
+                      <span>Spread</span>
+                      <i className="editor-app__slider" />
+                    </div>
+                    <div>
+                      <span>Rotation</span>
+                      <i
+                        className="editor-app__slider"
+                        style={{
+                          background: "linear-gradient(90deg, #18181b 72%, #e4e4e7 72%)",
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <span>Depth</span>
+                      <i
+                        className="editor-app__slider"
+                        style={{
+                          background: "linear-gradient(90deg, #18181b 44%, #e4e4e7 44%)",
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div className="editor-app__timeline" aria-hidden="true">
+                  <span className="font-mono text-[#18181b]">▶</span>
+                  <span className="font-mono">00:03</span>
+                  <div className="editor-app__scrubber" />
+                  <span className="font-mono">00:08</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="editor-steps">
+              {EDITOR_STEPS.map((step, idx) => {
+                const stepP = smootherstep(0.32 + idx * 0.16, 0.62 + idx * 0.16, editor);
+                return (
+                  <div
+                    key={step.num}
+                    className="editor-step"
+                    style={{
+                      opacity: stepP,
+                      transform: `translate3d(0, ${(1 - stepP) * 28}px, 0)`,
+                    }}
+                  >
+                    <span className="editor-step__badge">{step.num}</span>
+                    <h3>{step.title}</h3>
+                    <p>{step.copy}</p>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          <div
+            className="motion-stage absolute inset-0"
+            style={{
+              "--sheet": curtainP * (1 - exit),
+              "--preview-inset": `${48 + 3 * smootherstep(0.18, 0.82, stage)}%`,
+              "--crop": smootherstep(1.385, 1.50, scrollP) * (1 - smootherstep(2.98, 3.18, scrollP)),
+            } as React.CSSProperties}
+          >
             <CanvasHero onScrollProgress={handleScrollProgress} />
           </div>
 
           <div className="opening" style={{ opacity: opening, transform: `translateY(${(opening - 1) * 10}%)` }}>
-            <h1><span>Designed<br />already</span><span>Now make<br />it ( move)</span></h1>
+            <h1>
+              <span>
+                Designed<br />already
+              </span>
+              <span>
+                Now make<br />it (
+                <span className="move-marquee" aria-label="move">
+                  <span className="move-marquee__track" aria-hidden="true">
+                    <span>move</span>
+                    <span>move</span>
+                  </span>
+                </span>
+                )
+              </span>
+            </h1>
             <div className="opening-copy">
               <p>Motion presets for designers. Bring posters, layouts and still images to life.</p>
               <p>Drop in your work. Choose a movement. Fine-tune the details.</p>
               <p>Scroll to explore ↓</p>
             </div>
           </div>
-          <div className="final-line" style={{opacity: slogan * (1 - editor),
-            transform: `translateX(${(1 - slogan) * 45 - editor * 65}%)` }}>
+
+          <div
+            className="final-line"
+            style={{
+              opacity: sloganOpacity,
+              transform: `translate3d(${sloganX.toFixed(2)}%, 0, 0)`,
+            }}
+          >
             Take the shortcut. Kill the (template) look.
           </div>
-          <section className="editor-preview" aria-label="Motion editor preview"
-            style={{transform: `translateY(${(1 - editor) * 110}%)` }}>
-            <div className="editor-bar">Newww / Motion studio <span>Preview</span></div>
-            <div className="editor-stage">
-              <strong>Make it<br />move<span>.</span></strong>
-              <div>Motion settings<br /><br />Rotation <i />Depth <i />Speed <i /></div>
-            </div>
-            <div className="timeline">▶　 00:03　 /　 00:08</div>
-          </section>
+
           {/* Crisp solid right-half editorial panel sliding cleanly from right to left */}
           <aside
-            aria-hidden={curtainP < 0.02 || exit === 1} inert={!ctaReady}
+            aria-hidden={curtainP < 0.02 || exit === 1}
+            inert={!ctaReady}
             className="editorial-panel pointer-events-none absolute inset-y-0 right-0 z-20 flex w-full flex-col justify-center bg-[#f5f5f7] px-8 pt-24 pb-12 sm:px-14 md:w-[50.5%] lg:px-20 xl:px-24"
             style={{
               "--slide": `${(1 - curtainP + exit) * 100}%`,
@@ -209,16 +343,16 @@ export default function Home() {
                   start={0.67}
                 />
                 <span className="max-md:hidden">
-                <EditorialHeadlineLine
-                  text="the good"
-                  scrollP={scrollP}
-                  start={0.705}
-                />
-                <EditorialHeadlineLine
-                  text="part"
-                  scrollP={scrollP}
-                  start={0.74}
-                />
+                  <EditorialHeadlineLine
+                    text="the good"
+                    scrollP={scrollP}
+                    start={0.705}
+                  />
+                  <EditorialHeadlineLine
+                    text="part"
+                    scrollP={scrollP}
+                    start={0.74}
+                  />
                 </span>
                 <span className="md:hidden">
                   <EditorialHeadlineLine text="the good part" scrollP={scrollP} start={0.705} />
@@ -261,19 +395,44 @@ export default function Home() {
               </div>
             </div>
           </aside>
-          <section className="presets" aria-label="Preset categories" inert={entry < 0.5}
-            style={{ opacity: entry, visibility: entry === 0 ? "hidden" : "visible" }}>
-            <nav aria-label="Motion previews" style={{ transform: `translateY(${(1 - entry) * 30}%)` }}>
-              <span aria-hidden="true" className="preset-arrow" style={{ top: `${cursor / categories.length * 100}%` }}>&rarr;</span>
+
+          <section
+            className="presets"
+            aria-label="Preset categories"
+            inert={presetsVisible < 0.5}
+            style={{
+              opacity: presetsVisible,
+              visibility: presetsVisible === 0 ? "hidden" : "visible",
+            }}
+          >
+            <nav aria-label="Motion previews">
+              <span
+                aria-hidden="true"
+                className="preset-arrow"
+                style={{
+                  top: `${(cursor / categories.length) * 100}%`,
+                  opacity: smootherstep(1.44, 1.52, scrollP),
+                }}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="square" strokeLinejoin="miter">
+                  <path d="M3 12h16" />
+                  <path d="M13 6l6 6-6 6" />
+                </svg>
+              </span>
               {categories.map((label, i) => {
                 const distance = Math.abs(i - cursor);
+                const itemReveal = smootherstep(1.42 + i * 0.013, 1.50 + i * 0.013, scrollP);
+                const activeOpacity = Math.max(0.22, 1 - 0.37 * Math.sqrt(distance));
                 return (
-                  <a key={label} href={i ? "#" + label.toLowerCase() : "#work"}
+                  <a
+                    key={label}
+                    href={i ? "#" + label.toLowerCase() : "#work"}
                     aria-current={Math.round(cursor) === i ? "step" : undefined}
                     style={{
-                      opacity: Math.max(0.2, 1 - 0.37 * Math.sqrt(distance)),
-                      transform: `translateX(${1 - smootherstep(0, 1, distance)}em)`,
-                    }}>
+                      opacity: activeOpacity * itemReveal,
+                      transform: `translate3d(${(0.95 * (1 - smootherstep(0, 1, distance))).toFixed(3)}em, ${((1 - itemReveal) * 24).toFixed(1)}%, 0)`,
+                    }}
+                  >
                     {label}
                   </a>
                 );

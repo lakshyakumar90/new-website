@@ -146,37 +146,76 @@ function presetPose(kind: number, i: number, t: number) {
       const angle = -1.22 + SLOT_ANGLE * (p - join - easedTime) / FEED_INTERVAL
         + 1.6 * easedTime / CATEGORY_STEP;
       const tilt = quatFromRotVec([0.155, 0, 0.135]);
-      const at = rotateByQuat(tilt, [0.44 * Math.sin(angle), 0, 0.44 * Math.cos(angle)]);
-      return pose(...at, 0.255, mulQuat(tilt, quatFromRotVec([0, angle, 0])));
+      const at = rotateByQuat(tilt, [0.46 * Math.sin(angle), 0, 0.46 * Math.cos(angle)]);
+      return pose(...at, 0.285, mulQuat(tilt, quatFromRotVec([0, angle, 0])));
     }
     case 1: {
+      // Two concentric counter-rotating radial rings with airy Premotio spacing
       const inner = i >= 12;
-      const angle = inner ? -a + 0.24 : a;
-      const r = inner ? 0.18 : 0.38;
-      return pose(r * Math.sin(angle), r * Math.cos(angle), inner ? 0.1 : 0,
-        inner ? 0.16 : 0.24, quatFromEulerXYZ(0.13, 0.12, -angle + 0.32));
+      const angle = inner ? -a + 0.26 : a;
+      const r = inner ? 0.21 : 0.43;
+      return pose(
+        r * Math.sin(angle),
+        r * Math.cos(angle),
+        inner ? 0.08 : 0,
+        inner ? 0.185 : 0.275,
+        quatFromEulerXYZ(0.11, 0.10, -angle + 0.28),
+      );
     }
     case 2: {
-      const x = i % 3 - 1;
-      return pose(x * 0.56, (1 - Math.floor(i / 3)) * 0.8 + 0.42 * Math.sin(t * 3 + x), 0, 0.78);
+      // Hero-scale 3-column editorial grid with alternating vertical column glides
+      const col = (i % 3) - 1;
+      const row = Math.floor(i / 3);
+      const dir = col === 0 ? -1 : 1;
+      const y = (1.5 - row) * 1.38 + dir * t * 0.92;
+      return pose(col * 0.92, y, 0, 1.28);
     }
     case 3: {
-      const y = i - 5 + t * 2;
-      return pose(0, y * 1.37, -Math.abs(y) * 0.15, 1.28 * (1 - smoothstep(0.48, 0.83, Math.abs(y))),
-        quatFromRotVec([-y * 1.1, 0, 0]));
+      // Giant cylindrical vertical rolling drum with flush adjacent cards wrapping over the lip
+      const slotOffset = i - 4.5 + t * 2.35;
+      const arcAngle = slotOffset * 0.88;
+      const vis = 1 - smoothstep(Math.PI * 0.48, Math.PI * 0.72, Math.abs(arcAngle));
+      const drumR = 1.48;
+      return pose(
+        0,
+        drumR * Math.sin(arcAngle),
+        0.28 * (Math.cos(arcAngle) - 1),
+        1.42 * vis,
+        quatFromRotVec([-arcAngle * 0.85, 0, 0]),
+      );
     }
     case 4: {
-      const angle = i * GOLDEN_ANGLE + t * 1.7;
-      const r = 0.085 * Math.sqrt(i);
-      return pose(r * Math.sin(angle), 1.36 * r * Math.cos(angle), -i * 0.018, 0.34 * Math.exp(-i / 12));
+      // Deep 3D multi-depth starfield spread across the entire artwork pane
+      const hashX = ((Math.sin(i * 127.1 + 31.7) * 43758.5453) % 1 + 1) % 1;
+      const hashY = ((Math.sin(i * 269.5 + 183.3) * 43758.5453) % 1 + 1) % 1;
+      const px = (hashX * 2 - 1) * 0.62;
+      const py = (hashY * 2 - 1) * 0.68;
+      const rawPhase = ((i / 36) + t * 0.52) % 1;
+      const depthPhase = rawPhase < 0 ? rawPhase + 1 : rawPhase;
+      const spread = lerp(0.84, 1.14, depthPhase);
+      const depthScale = lerp(0.10, 0.50, depthPhase * depthPhase);
+      const edgeFade = smoothstep(0.0, 0.14, depthPhase) * (1 - smoothstep(0.84, 1.0, depthPhase));
+      return pose(
+        px * spread,
+        py * spread,
+        lerp(-1.15, 0.35, depthPhase),
+        depthScale * edgeFade,
+      );
     }
     case 5: {
-      const layer = i - 3 - t * 4;
-      return pose(0, 0, -i * 0.025, 1.42 * smoothstep(-1, 0, layer) * (1 - smoothstep(1, 3, layer)));
+      // Telescopic concentric nested posters peeling outward in crisp Z-layers
+      const progress = i - 3.0 - t * 3.1;
+      const u = clamp((progress + 2.6) / 3.8, 0, 1);
+      const h = 1.54 * Math.pow(u, 1.32) * (1 - smoothstep(0.92, 1.0, u));
+      return pose(0, 0, -progress * 0.09, h);
     }
     default: {
-      const phase = t * 5.2 - i * 0.23;
-      return pose(0.35 * Math.cos(phase), 0.42 * Math.sin(phase), -i * 0.024, 0.46 - i * 0.024);
+      // Centered horizontal ribbon trail of upright posters sweeping across the pane
+      const norm = (i - 5.5) / 5.5;
+      const wave = t * 2.8 - i * 0.34;
+      const x = norm * 0.48 + 0.08 * Math.sin(wave);
+      const y = 0.08 + 0.14 * Math.sin(wave * 0.85) - Math.abs(norm) * 0.05;
+      return pose(x, y, -i * 0.024, 0.56 - Math.abs(norm) * 0.06);
     }
   }
 }
@@ -1368,6 +1407,7 @@ uniform vec2 uRing;      // (R * dpr, a * dpr)
 uniform float uPixel;    // dpr
 uniform vec3 uPaper;
 uniform vec4 uScrollModes; // portal, ring, scattering, panel progress
+uniform float uTransparentBg;
 
 varying vec2 vUv;
 
@@ -1480,11 +1520,12 @@ void main() {
   gl_FragColor = vec4(uPaper * (1.0 - cover) + mix(seen.rgb, cover, light), 1.0);
   `
       : `
-  float drawnFar = uHalfOn * smoothstep(4.0 * uPixel, 8.0 * uPixel, drawnOut);
+  float drawnFar = uHalfOn * (1.0 - uTransparentBg) * smoothstep(4.0 * uPixel, 8.0 * uPixel, drawnOut);
   vec3 colour = vec3(0.0);
+  vec3 cover = vec3(0.0);
+  vec4 seen = vec4(0.0);
   if (drawnFar < 1.0) {
-    vec3 cover;
-    vec4 seen = rays(uCentre + seenAt, way, drawnOut, cover);
+    seen = rays(uCentre + seenAt, way, drawnOut, cover);
     colour = uPaper * (1.0 - cover) + mix(seen.rgb, cover, light);
   }
   if (drawnFar > 0.0) {
@@ -1503,9 +1544,11 @@ void main() {
     colour += 0.25 * exp(-dot(round, round)) * (parted - dot(parted, vec3(1.0 / 3.0))) / ${WAKE_MAX_SPEED.toFixed(1)};
   }
 
-  // Subtle dithering to prevent banding
+  // Subtle dithering to prevent banding; smoothly transition to premultiplied transparent bg for editor dock
   float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 17.0, vec2(0.06711056, 0.00583715))));
-  gl_FragColor = vec4(colour + (noise - 0.5) / 255.0, 1.0);
+  float covA = clamp(max(cover.r, max(cover.g, cover.b)), 0.0, 1.0);
+  vec3 opaqueCol = colour + (noise - 0.5) / 255.0;
+  gl_FragColor = vec4(mix(opaqueCol, seen.rgb, uTransparentBg), mix(1.0, covA, uTransparentBg));
   `
   }
 }
@@ -2727,22 +2770,25 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
             ? remaining - FEED_INTERVAL * Math.tanh(remaining / FEED_INTERVAL) : 0;
           const a = presetPose(current, slot, stage - current + feed / CATEGORY_STEP);
           const b = presetPose(next, slot, stage - next);
-          const stack = smootherstep(2.98, 3.24, pScroll);
-          const editor = smootherstep(3.44, TRACK_END, pScroll);
-          const fan = slot - 2;
-          const height = unit * lerp(lerp(visible(current) ? a.h : 0, visible(next) ? b.h : 0, mix),
-            slot < 5 ? 0.69 : 0, stack);
+          const stack = smootherstep(2.98, 3.22, pScroll);
+          const editor = smootherstep(3.38, TRACK_END, pScroll);
+          const fan = slot - 2.5;
+          const stackH = slot < 6 ? lerp(unit * 0.68, portrait ? Math.min(vw * 0.28, vh * 0.19) : Math.min(vw * 0.155, vh * 0.255), editor) : 0;
+          const height = lerp(unit * lerp(visible(current) ? a.h : 0, visible(next) ? b.h : 0, mix), stackH, stack);
           previewSize = lerp(previewSize, height, enter);
           if (previewSize < 1) continue;
           const arc = Math.sin(enter * Math.PI);
-          const x = lerp(portrait ? 0 : vw * 0.265, editor * vw * 0.13, stack);
-          const y = lerp(portrait ? -vh * 0.235 : 0, editor * vh * 0.15, stack);
-          worldAt[0] = lerp(worldAt[0], x + unit * lerp(lerp(a.at[0], b.at[0], mix), fan * 0.058, stack), enter);
-          worldAt[1] = lerp(worldAt[1], y + unit * lerp(lerp(a.at[1], b.at[1], mix), -Math.abs(fan) * 0.018, stack), enter)
+          const editorTargetX = portrait ? 0 : -vw * 0.242;
+          const editorTargetY = portrait ? vh * 0.185 : vh * 0.015;
+          const x = lerp(portrait ? 0 : vw * 0.255, editorTargetX * editor, stack);
+          const y = lerp(portrait ? -vh * 0.235 : 0, editorTargetY * editor, stack);
+          const fanScale = lerp(1, 0.56, editor);
+          worldAt[0] = lerp(worldAt[0], x + unit * lerp(lerp(a.at[0], b.at[0], mix), fan * 0.052 * fanScale, stack), enter);
+          worldAt[1] = lerp(worldAt[1], y + unit * lerp(lerp(a.at[1], b.at[1], mix), -Math.abs(fan) * 0.014 * fanScale, stack), enter)
             + arc * vh * (lead ? 0.16 : 0.18 + 0.19 * Math.sin(slot));
           worldAt[2] = lerp(worldAt[2], lerp(lerp((current === 0 ? unit : 320) * a.at[2], 320 * b.at[2], mix), -slot * 11.2, stack), enter);
           orientation = slerpQuat(q, slerpQuat(slerpQuat(a.q, b.q, mix),
-            quatFromRotVec([0, 0, -fan * 0.085]), stack), enter);
+            quatFromRotVec([0, 0, -fan * 0.075 * fanScale]), stack), enter);
         }
         out.push({
           picture: c.picture,
@@ -2874,12 +2920,14 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
     // ─── WebGL Renderer Setup ────────────────────────────────────────────────
     const gl =
       (canvas.getContext("webgl2", {
-        alpha: false,
+        alpha: true,
+        premultipliedAlpha: true,
         antialias: false,
         powerPreference: "high-performance",
       }) as WebGLRenderingContext | null) ||
       (canvas.getContext("webgl", {
-        alpha: false,
+        alpha: true,
+        premultipliedAlpha: true,
         antialias: false,
         powerPreference: "high-performance",
       }) as WebGLRenderingContext | null);
@@ -3186,6 +3234,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           uPixel: gl.getUniformLocation(prog, "uPixel"),
           uPaper: gl.getUniformLocation(prog, "uPaper"),
           uScrollModes: gl.getUniformLocation(prog, "uScrollModes"),
+          uTransparentBg: gl.getUniformLocation(prog, "uTransparentBg"),
         });
 
         const hLoc = getOptLocs(halfOptProg);
@@ -3254,6 +3303,8 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           const panel = vw < 768 ? 0 : smootherstep(0.58, 0.74, smoothScrollP)
             * (1 - smootherstep(1.015, 1.16, smoothScrollP));
           gl.uniform4f(loc.uScrollModes, portalW, cylW, scatter, panel);
+          const transparentBg = smootherstep(3.24, 3.36, smoothScrollP);
+          gl.uniform1f(loc.uTransparentBg, useHalf ? transparentBg : 0);
         };
 
         renderFrame = (dt: number) => {
@@ -3491,7 +3542,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
             gl.uniform4f(cLoc.uWay, p.way[0], p.way[1], p.way[2], p.way[3]);
             gl.uniform1f(cLoc.uFlightDepth, p.flightDepth ?? 0);
             const portrait = vw < vh * 0.86;
-            gl.uniform3f(cLoc.uCarouselLens, portrait ? 0 : vw * 0.265,
+            gl.uniform3f(cLoc.uCarouselLens, portrait ? 0 : vw * 0.255,
               portrait ? -vh * 0.235 : 0, p.carouselLens ?? 0);
             gl.uniform1f(cLoc.uCorner, p.corner);
             gl.uniform1f(cLoc.uAlpha, p.alpha);
@@ -3517,6 +3568,8 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
           // ── Pass 2b: Full-Resolution Optical Composite ─────────────────────
           gl.bindFramebuffer(gl.FRAMEBUFFER, null);
           gl.viewport(0, 0, cw, ch);
+          gl.clearColor(0, 0, 0, 0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
           gl.disable(gl.BLEND);
           gl.useProgram(fullOptProg);
           bindOptUniforms(oLoc, cw, ch, ring, true);
@@ -3562,8 +3615,12 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
         }
         progressCbRef.current?.(targetScrollP);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.fillStyle = "#f5f5f7";
-        ctx.fillRect(0, 0, vw, vh);
+        if (targetScrollP > 3.28) {
+          ctx.clearRect(0, 0, vw, vh);
+        } else {
+          ctx.fillStyle = "#f5f5f7";
+          ctx.fillRect(0, 0, vw, vh);
+        }
 
         if (targetScrollP >= 0.045) {
           if (!frozenCards) capturePortalSnapshot();
