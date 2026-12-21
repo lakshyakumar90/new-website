@@ -2,11 +2,23 @@
 
 import { useEffect, useRef, useState } from "react";
 
-const NAV_LINKS = ["Work", "Studio", "Contact"] as const;
+const NAV_LINKS = [
+  { label: "Services", href: "#work" },
+  { label: "AI Agents", href: "#ai-agents" },
+  { label: "About", href: "https://www.ophanimtechnologies.com/about" },
+  { label: "Contact", href: "https://www.ophanimtechnologies.com/contact" },
+] as const;
 
 function RollNavLink({ label, href }: { label: string; href: string }) {
+  const isExternal = href.startsWith("http");
   return (
-    <a href={href} className="app-link--roll" aria-label={label}>
+    <a
+      href={href}
+      target={isExternal ? "_blank" : undefined}
+      rel={isExternal ? "noopener noreferrer" : undefined}
+      className="app-link--roll"
+      aria-label={label}
+    >
       {Array.from(label).map((ch, idx) => {
         const display = ch === " " ? "\u00A0" : ch;
         const delay = `${idx * 20}ms`;
@@ -83,27 +95,27 @@ export default function Navbar() {
         onMouseLeave={() => {
           navHoverRef.current = false;
         }}
-        className={`flex h-[50px] items-center justify-between rounded-full border border-[#1d1d1f]/10 bg-white/50 px-5 backdrop-blur-[9px] ${
+        className={`flex h-[50px] items-center justify-between rounded-full border border-[#1d1d1f]/10 bg-white/60 px-5 backdrop-blur-[10px] ${
           navVisible ? "pointer-events-auto" : "pointer-events-none"
         }`}
       >
         <a
-          href="#"
-          className="text-sm font-bold tracking-[0.18em] uppercase"
+          href="https://www.ophanimtechnologies.com"
+          className="text-sm font-bold tracking-[0.16em] uppercase"
         >
-          Newww<span className="text-[#d81f26]">.</span>
+          Ophanim<span className="text-[#d81f26]">.</span>
         </a>
         <nav className="hidden items-center gap-7 text-[13px] font-medium tracking-wide sm:flex">
-          {NAV_LINKS.map((label) => (
+          {NAV_LINKS.map((item) => (
             <RollNavLink
-              key={label}
-              label={label}
-              href={label === "Work" ? "#work" : "#"}
+              key={item.label}
+              label={item.label}
+              href={item.href}
             />
           ))}
         </nav>
-        <span className="text-[11px] font-medium tracking-[0.22em] uppercase opacity-50">
-          Canvas — 001
+        <span className="text-[11px] font-medium tracking-[0.2em] uppercase opacity-55">
+          USA &amp; Canada
         </span>
       </div>
     </header>

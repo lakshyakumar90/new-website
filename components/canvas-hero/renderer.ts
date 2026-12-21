@@ -9,6 +9,7 @@ import {
   PAPER_RGB,
   PEEL_START,
   POSTER_H,
+  POSTER_PAD,
   POSTER_W,
   RING_SCALE,
   WAKE_LIVE_TIME,
@@ -566,8 +567,8 @@ export function createHeroRenderer(
 
             gl.uniform2f(
               cLoc.uAtlasOffset,
-              (col * CELL_W) / ATLAS_W,
-              (row * CELL_H) / ATLAS_H,
+              (col * CELL_W + POSTER_PAD) / ATLAS_W,
+              (row * CELL_H + POSTER_PAD) / ATLAS_H,
             );
             gl.uniform1f(cLoc.uSize, p.size);
             gl.uniform3f(cLoc.uAt, p.worldAt[0], p.worldAt[1], p.worldAt[2]);

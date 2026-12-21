@@ -361,6 +361,8 @@ export class ScrollChoreography {
       const w = Math.max(0.2, 1 - (z * GRID_DEPTH) / vh);
       return { card, x: x / w / halfWidth, y: y / w / vh };
     });
+    const usedLeadPictures = new Set<number>();
+    const leadSelected: FrozenCard[] = [];
     for (let i = 0; i < 12; i++) {
       const col = Math.floor(i / 3);
       const row = i % 3;
@@ -371,13 +373,54 @@ export class ScrollChoreography {
       const distance = (c: (typeof candidates)[number]) =>
         (c.x - x) ** 2 + 4 * (c.y - y) ** 2;
       candidates.sort((a, b) => distance(a) - distance(b));
-      candidates.shift()!.card.previewSlot = i;
+      const uniqueIdx = candidates.findIndex(
+        (c) => !usedLeadPictures.has(c.card.picture),
+      );
+      const picked = candidates.splice(uniqueIdx >= 0 ? uniqueIdx : 0, 1)[0]!.card;
+      if (usedLeadPictures.has(picked.picture)) {
+        for (let pic = 0; pic < KINDS.length; pic++) {
+          if (!usedLeadPictures.has(pic)) {
+            picked.picture = pic;
+            break;
+          }
+        }
+      }
+      usedLeadPictures.add(picked.picture);
+      picked.previewSlot = i;
+      leadSelected.push(picked);
     }
-    candidates
-      .sort((a, b) => a.card.releaseIndex - b.card.releaseIndex)
-      .forEach(({ card }, i) => {
-        card.previewSlot = i + 12;
-      });
+
+    // Also keep the 10 inner-ring cards (slots 12..21) unique within the inner ring.
+    const usedInnerPictures = new Set<number>();
+    const remaining = candidates.sort(
+      (a, b) => a.card.releaseIndex - b.card.releaseIndex,
+    );
+    const innerOrdered: FrozenCard[] = [];
+    const restOrdered: FrozenCard[] = [];
+    for (const { card } of remaining) {
+      if (innerOrdered.length < 10 && !usedInnerPictures.has(card.picture)) {
+        usedInnerPictures.add(card.picture);
+        innerOrdered.push(card);
+      } else {
+        restOrdered.push(card);
+      }
+    }
+    // Place AI Agents (picture 2) at inner ring index 4 (slot 16 = top crown of inner ring at end of Rings)
+    const aiIdx = innerOrdered.findIndex((c) => c.picture === 2);
+    if (aiIdx >= 0 && aiIdx !== 4 && innerOrdered.length > 4) {
+      const tmp = innerOrdered[4]!;
+      innerOrdered[4] = innerOrdered[aiIdx]!;
+      innerOrdered[aiIdx] = tmp;
+    }
+    [...innerOrdered, ...restOrdered].forEach((card, i) => {
+      card.previewSlot = i + 12;
+    });
+    // Map the 12 unique lead cards to circular slots so SEO (0) lands front-center of Carousels (slot 9)
+    // and Local SEO (1) lands upright at the top crown of Rings (slot 6), preserving clean hinge order.
+    const slotByPicture = [9, 6, 10, 11, 0, 1, 2, 3, 4, 5, 7, 8];
+    leadSelected.forEach((card) => {
+      card.previewSlot = slotByPicture[card.picture % 12];
+    });
     this.frozenCards = cards;
   }
 
@@ -491,7 +534,7 @@ export class ScrollChoreography {
     cards.sort((a, b) =>
       ranks
         ? (ranks.get(a.sheetId!) ?? 0) - (ranks.get(b.sheetId!) ?? 0)
-        : b.depth - a.depth,
+        : b.depth - a.depth || (a.sheetId ?? 0) - (b.sheetId ?? 0),
     );
     if (p >= 0.79) {
       this.previousLayers.clear();
@@ -696,7 +739,7 @@ export class ScrollChoreography {
     const stage = (pScroll - CATEGORY_START) / CATEGORY_STEP;
     const current = clamp(Math.floor(stage), 0, 6);
     const next = Math.min(current + 1, 6);
-    const mix = smootherstep(0.18, 0.82, stage - current);
+    const mix = smootherstep(0.54, 0.94, stage - current);
     const portrait = vw < vh * 0.86;
     const unit = portrait
       ? Math.min(vw * 0.82, vh * 0.37)
@@ -941,7 +984,7 @@ export class ScrollChoreography {
           smootherstep(0.05, 0.95, uPeel),
         ) *
         (1 - 0.12 * peelArc);
-      const corner = lerp(0.033, 0.043, uPeel);
+      const corner = lerp(0.038, 0.046, uPeel) + rollWeight * 0.084;
       let alpha = c.isFill && uGather === 0 ? 0 : 1;
 
       const keepTube = c.tubeActive && uGather < 0.99;
@@ -958,8 +1001,12 @@ export class ScrollChoreography {
         ? smootherstep(1.15, 1.37, pScroll) * (1 - enter)
         : retreat;
       const sheetScale = 1 - (lead ? 0.12 : 0.68) * sink;
-      const visible = (kind: number) =>
-        slot < (kind === 4 ? 36 : kind === 1 ? 24 : 12);
+      const visible = (kind: number) => {
+        if (kind === 1) return slot < 22;
+        if (kind === 2) return (slot < 12 && slot !== 10) || slot === 16;
+        if (kind === 4) return slot < 36;
+        return slot < 12;
+      };
       if (sink > 0) {
         worldAt[0] =
           lerp(gridCenterX, worldAt[0], sheetScale) - vw * 0.045 * sink;
@@ -980,27 +1027,53 @@ export class ScrollChoreography {
           lead && current === 0
             ? remaining - FEED_INTERVAL * Math.tanh(remaining / FEED_INTERVAL)
             : 0;
+        const GRIDS_SLOT_BY_PICTURE = [0, 2, 4, 1, 7, 5, 6, 3, 8, 9, 10, 11];
+        const poseSlotFor = (kind: number) => {
+          if (kind === 2 && slot === 16) return 4; // Top inner-ring AI Agents grows straight into hero center
+          if (!lead || kind === 0 || kind === 1) return slot;
+          if (kind === 2) return GRIDS_SLOT_BY_PICTURE[c.picture % 12];
+          if (kind === 3) return (c.picture - 3 + 4 + 12) % 12;
+          if (kind === 4) return (c.picture - 4 + 12) % 12;
+          if (kind === 5) return (c.picture - 5 + 2 + 12) % 12;
+          return (c.picture - 6 + 12) % 12;
+        };
+        // Staggered Rings -> Grids breakout matching Premotio 00:11-00:13:
+        // Top inner-ring AI Agents (slot 16) breaks out FIRST while the double-ring stays cleanly intact,
+        // then the remaining ring cards smoothly fan out into the 3-column grid behind it.
+        const cardMix =
+          current === 1 && next === 2
+            ? slot === 16
+              ? smootherstep(0.0, 0.62, mix)
+              : smootherstep(0.34, 1.0, mix)
+            : mix;
         const a = presetPose(
           current,
-          slot,
+          poseSlotFor(current),
           stage - current + feed / CATEGORY_STEP,
         );
-        const b = presetPose(next, slot, stage - next);
+        const b = presetPose(next, poseSlotFor(next), stage - next);
         const stack = smootherstep(2.98, 3.22, pScroll);
         const editor = smootherstep(3.38, TRACK_END, pScroll);
-        const fan = slot - 2.5;
+        const fan = slot - 3.5;
         const stackH =
-          slot < 6
+          slot < 8
             ? lerp(
-                unit * 0.68,
+                unit * 0.78,
                 portrait
                   ? Math.min(vw * 0.28, vh * 0.19)
                   : Math.min(vw * 0.155, vh * 0.255),
                 editor,
               )
             : 0;
+        const tuckedReveal =
+          current === 0 && next === 1 && !visible(current) && visible(next);
+        const startH = tuckedReveal
+          ? a.h * smoothstep(0.0, 0.16, cardMix)
+          : visible(current)
+            ? a.h
+            : 0;
         const height = lerp(
-          unit * lerp(visible(current) ? a.h : 0, visible(next) ? b.h : 0, mix),
+          unit * lerp(startH, visible(next) ? b.h : 0, cardMix),
           stackH,
           stack,
         );
@@ -1014,7 +1087,7 @@ export class ScrollChoreography {
         const fanScale = lerp(1, 0.56, editor);
         worldAt[0] = lerp(
           worldAt[0],
-          px + unit * lerp(lerp(a.at[0], b.at[0], mix), fan * 0.052 * fanScale, stack),
+          px + unit * lerp(lerp(a.at[0], b.at[0], cardMix), fan * 0.038 * fanScale, stack),
           enter,
         );
         worldAt[1] =
@@ -1023,7 +1096,7 @@ export class ScrollChoreography {
             py +
               unit *
                 lerp(
-                  lerp(a.at[1], b.at[1], mix),
+                  lerp(a.at[1], b.at[1], cardMix),
                   -Math.abs(fan) * 0.014 * fanScale,
                   stack,
                 ),
@@ -1033,7 +1106,14 @@ export class ScrollChoreography {
         worldAt[2] = lerp(
           worldAt[2],
           lerp(
-            lerp((current === 0 ? unit : 320) * a.at[2], 320 * b.at[2], mix),
+            lerp(
+              (current === 0 ? unit : 320) * a.at[2] - (tuckedReveal ? 56 * (1 - cardMix) : 0),
+              320 * b.at[2],
+              cardMix,
+            ) +
+              (current === 1 && next === 2 && slot === 16
+                ? 210 * smoothstep(0.02, 0.35, mix)
+                : 0),
             -slot * 11.2,
             stack,
           ),
@@ -1042,13 +1122,30 @@ export class ScrollChoreography {
         orientation = slerpQuat(
           q,
           slerpQuat(
-            slerpQuat(a.q, b.q, mix),
-            quatFromRotVec([0, 0, -fan * 0.075 * fanScale]),
+            slerpQuat(a.q, b.q, cardMix),
+            quatFromRotVec([0, 0, -fan * 0.055 * fanScale]),
             stack,
           ),
           enter,
         );
       }
+
+      const carouselWeight =
+        current === 0 && (lead || (next === 1 && visible(next)))
+          ? enter * enter * (1 - mix)
+          : 0;
+      const baseBendVal = lerp(c.smooth.bend, clampedBend, align);
+      const baseAxisVal =
+        c.smooth.axis + wrapHalfPi(targetAxis - c.smooth.axis) * align;
+      const finalBend =
+        lerp(baseBendVal, -0.46, carouselWeight) - rollWeight * 0.74;
+      const finalAxis = lerp(
+        lerp(baseAxisVal, 0, carouselWeight),
+        Math.PI / 2,
+        rollWeight,
+      );
+      const finalFlutter =
+        lerp(c.smooth.flutter, clampedFlutter, align) * (1 - carouselWeight);
 
       out.push({
         picture: c.picture,
@@ -1056,13 +1153,9 @@ export class ScrollChoreography {
         onRing: uGather === 1 && flight === 0 && reveal === 0,
         worldAt,
         q: orientation,
-        bend: lerp(c.smooth.bend, clampedBend, align) - rollWeight * 1.35,
-        axis: lerp(
-          c.smooth.axis + wrapHalfPi(targetAxis - c.smooth.axis) * align,
-          Math.PI / 2,
-          rollWeight,
-        ),
-        flutter: lerp(c.smooth.flutter, clampedFlutter, align),
+        bend: finalBend,
+        axis: finalAxis,
+        flutter: finalFlutter,
         phase: c.smooth.phase,
         size: previewSize,
         corner,
@@ -1071,7 +1164,7 @@ export class ScrollChoreography {
         flightDepth: uPeel,
         carouselLens:
           lead && current === 0
-            ? (0.76 * enter ** 3 * (1 - mix)) / unit
+            ? (0.92 * enter ** 3 * (1 - mix)) / unit
             : 0,
         tube: [tubeToward, c.s, c.roll, keepTube ? size : 0],
         way: [
