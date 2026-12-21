@@ -398,7 +398,7 @@ export class PortalSimulation {
         flutter: p.flutter,
         phase: p.phase,
         size: cardSize,
-        corner: 0.052,
+        corner: 0.042,
         alpha: 1,
         depth: p.depth,
         tube: [p.toward, p.s, p.roll, tubeActive ? cardSize : 0],

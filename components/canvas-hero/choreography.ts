@@ -696,7 +696,7 @@ export class ScrollChoreography {
     const stage = (pScroll - CATEGORY_START) / CATEGORY_STEP;
     const current = clamp(Math.floor(stage), 0, 6);
     const next = Math.min(current + 1, 6);
-    const mix = smootherstep(0.18, 0.82, stage - current);
+    const mix = smootherstep(0.54, 0.94, stage - current);
     const portrait = vw < vh * 0.86;
     const unit = portrait
       ? Math.min(vw * 0.82, vh * 0.37)
@@ -941,7 +941,7 @@ export class ScrollChoreography {
           smootherstep(0.05, 0.95, uPeel),
         ) *
         (1 - 0.12 * peelArc);
-      const corner = lerp(0.052, 0.062, uPeel);
+      const corner = lerp(0.038, 0.046, uPeel) + rollWeight * 0.018;
       let alpha = c.isFill && uGather === 0 ? 0 : 1;
 
       const keepTube = c.tubeActive && uGather < 0.99;
@@ -959,7 +959,7 @@ export class ScrollChoreography {
         : retreat;
       const sheetScale = 1 - (lead ? 0.12 : 0.68) * sink;
       const visible = (kind: number) =>
-        slot < (kind === 4 ? 24 : 12);
+        slot < (kind === 1 ? 22 : kind === 4 ? 36 : 12);
       if (sink > 0) {
         worldAt[0] =
           lerp(gridCenterX, worldAt[0], sheetScale) - vw * 0.045 * sink;
@@ -988,11 +988,11 @@ export class ScrollChoreography {
         const b = presetPose(next, slot, stage - next);
         const stack = smootherstep(2.98, 3.22, pScroll);
         const editor = smootherstep(3.38, TRACK_END, pScroll);
-        const fan = slot - 2.5;
+        const fan = slot - 3.5;
         const stackH =
-          slot < 6
+          slot < 8
             ? lerp(
-                unit * 0.68,
+                unit * 0.78,
                 portrait
                   ? Math.min(vw * 0.28, vh * 0.19)
                   : Math.min(vw * 0.155, vh * 0.255),
@@ -1014,7 +1014,7 @@ export class ScrollChoreography {
         const fanScale = lerp(1, 0.56, editor);
         worldAt[0] = lerp(
           worldAt[0],
-          px + unit * lerp(lerp(a.at[0], b.at[0], mix), fan * 0.052 * fanScale, stack),
+          px + unit * lerp(lerp(a.at[0], b.at[0], mix), fan * 0.038 * fanScale, stack),
           enter,
         );
         worldAt[1] =
@@ -1043,23 +1043,15 @@ export class ScrollChoreography {
           q,
           slerpQuat(
             slerpQuat(a.q, b.q, mix),
-            quatFromRotVec([0, 0, -fan * 0.075 * fanScale]),
+            quatFromRotVec([0, 0, -fan * 0.055 * fanScale]),
             stack,
           ),
           enter,
         );
       }
 
-      const activeService = clamp(Math.round(stage), 0, 6);
-      const cardPicture =
-        enter > 0.5 && pScroll < 3.06
-          ? slot % 3 === 0
-            ? activeService
-            : (activeService + (slot % (KINDS.length - 1)) + 1) % KINDS.length
-          : c.picture;
-
       out.push({
-        picture: cardPicture,
+        picture: c.picture,
         sheetId: index,
         onRing: uGather === 1 && flight === 0 && reveal === 0,
         worldAt,
