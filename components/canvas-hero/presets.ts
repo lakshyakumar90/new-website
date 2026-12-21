@@ -24,9 +24,12 @@ export function presetPose(kind: number, i: number, t: number) {
 
   switch (kind) {
     case 0: {
-      // SEO — Carousels: airy 3D orbital carousel with crisp spacing between every card.
+      // SEO — Carousels: airy 3D orbital carousel. Extra ring cards (i >= 12) tuck directly
+      // behind their parent carousel card so they peel smoothly out from behind into Rings.
+      const isTucked = i >= 12;
+      const parentIdx = isTucked ? (i - 12) % 12 : i;
       const p = CATEGORY_START + t * CATEGORY_STEP;
-      const join = FEED_START + FEED_DURATION + i * FEED_INTERVAL;
+      const join = FEED_START + FEED_DURATION + parentIdx * FEED_INTERVAL;
       const lastJoin = FEED_START + FEED_DURATION + 11 * FEED_INTERVAL;
       const coast = clamp((p - lastJoin) / 0.08, 0, 1);
       const easedTime =
@@ -34,29 +37,41 @@ export function presetPose(kind: number, i: number, t: number) {
       const angle =
         -1.22 +
         (SLOT_ANGLE * (p - join - easedTime)) / FEED_INTERVAL +
-        (1.6 * easedTime) / CATEGORY_STEP;
+        (1.6 * easedTime) / CATEGORY_STEP +
+        (isTucked ? -0.05 : 0);
       const tilt = quatFromRotVec([0.195, 0, 0.145]);
-      const at = rotateByQuat(tilt, [0.475 * Math.sin(angle), 0, 0.475 * Math.cos(angle)]);
-      return pose(...at, 0.255, mulQuat(tilt, quatFromRotVec([0, angle, 0])));
+      const radius = isTucked ? 0.442 : 0.475;
+      const at = rotateByQuat(tilt, [
+        radius * Math.sin(angle),
+        isTucked ? -0.012 : 0,
+        radius * Math.cos(angle),
+      ]);
+      return pose(
+        ...at,
+        isTucked ? 0.238 : 0.255,
+        mulQuat(tilt, quatFromRotVec([0, angle, 0])),
+      );
     }
 
     case 1: {
-      // Local SEO — Rings: two crisp concentric counter-rotating radial rings (outer 12 + inner 10).
+      // Local SEO — Rings: two crisp concentric counter-rotating radial pinwheel rings (outer 12 + inner 10).
+      // Matches Carousel angular direction so cards bloom smoothly into circles with zero center crossing.
       const inner = i >= 12;
       const idx = inner ? i - 12 : i;
       const count = inner ? 10 : 12;
+      const baseAngle = ((10 - idx) * (Math.PI * 2)) / count;
       const angle = inner
-        ? -(idx * (Math.PI * 2)) / count - t * 1.45 + 0.18
-        : (idx * (Math.PI * 2)) / count + t * 1.25;
-      const r = inner ? 0.215 : 0.435;
-      const h = inner ? 0.155 : 0.235;
-      const z = (inner ? 0.09 : 0) - idx * 0.002;
+        ? baseAngle - t * 1.15 - 0.18
+        : baseAngle + t * 1.05;
+      const r = inner ? 0.205 : 0.418;
+      const h = inner ? 0.168 : 0.242;
+      const z = (inner ? 0.08 : 0) - idx * 0.002;
       return pose(
         r * Math.sin(angle),
         r * Math.cos(angle),
         z,
         h,
-        quatFromEulerXYZ(0.08, 0.07, -angle + 0.18),
+        quatFromEulerXYZ(0.05, 0.05, -angle + (inner ? -0.22 : 0.24)),
       );
     }
 

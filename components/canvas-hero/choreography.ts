@@ -408,14 +408,11 @@ export class ScrollChoreography {
     [...innerOrdered, ...restOrdered].forEach((card, i) => {
       card.previewSlot = i + 12;
     });
-    // Place SEO (picture 0) in slot 9 so it lands dead front-center of the SEO Carousel.
-    const seoLead = leadSelected.find((card) => card.picture === 0);
-    const frontLead = leadSelected.find((card) => card.previewSlot === 9);
-    if (seoLead && frontLead && seoLead !== frontLead) {
-      const prevSlot = seoLead.previewSlot;
-      seoLead.previewSlot = 9;
-      frontLead.previewSlot = prevSlot;
-    }
+    // Assign sequential circular slots so SEO (picture 0) is slot 9 (dead front-center of Carousel)
+    // and Local SEO (picture 1) is slot 10, keeping exact angular order from Carousels into Rings.
+    leadSelected.forEach((card) => {
+      card.previewSlot = (card.picture + 9) % 12;
+    });
     this.frozenCards = cards;
   }
 
@@ -1019,8 +1016,7 @@ export class ScrollChoreography {
             ? remaining - FEED_INTERVAL * Math.tanh(remaining / FEED_INTERVAL)
             : 0;
         const poseSlotFor = (kind: number) => {
-          if (!lead || kind === 0) return slot;
-          if (kind === 1) return (c.picture - 1 + 12) % 12;
+          if (!lead || kind === 0 || kind === 1) return slot;
           if (kind === 2) return (c.picture - 2 + 4 + 12) % 12;
           if (kind === 3) return (c.picture - 3 + 4 + 12) % 12;
           if (kind === 4) return (c.picture - 4 + 12) % 12;
@@ -1046,8 +1042,15 @@ export class ScrollChoreography {
                 editor,
               )
             : 0;
+        const tuckedReveal =
+          current === 0 && next === 1 && !visible(current) && visible(next);
+        const startH = tuckedReveal
+          ? a.h * smoothstep(0.0, 0.16, mix)
+          : visible(current)
+            ? a.h
+            : 0;
         const height = lerp(
-          unit * lerp(visible(current) ? a.h : 0, visible(next) ? b.h : 0, mix),
+          unit * lerp(startH, visible(next) ? b.h : 0, mix),
           stackH,
           stack,
         );
@@ -1080,7 +1083,11 @@ export class ScrollChoreography {
         worldAt[2] = lerp(
           worldAt[2],
           lerp(
-            lerp((current === 0 ? unit : 320) * a.at[2], 320 * b.at[2], mix),
+            lerp(
+              (current === 0 ? unit : 320) * a.at[2] - (tuckedReveal ? 28 * (1 - mix) : 0),
+              320 * b.at[2],
+              mix,
+            ),
             -slot * 11.2,
             stack,
           ),
@@ -1098,7 +1105,9 @@ export class ScrollChoreography {
       }
 
       const carouselWeight =
-        lead && current === 0 ? enter * enter * (1 - mix) : 0;
+        current === 0 && (lead || (next === 1 && visible(next)))
+          ? enter * enter * (1 - mix)
+          : 0;
       const baseBendVal = lerp(c.smooth.bend, clampedBend, align);
       const baseAxisVal =
         c.smooth.axis + wrapHalfPi(targetAxis - c.smooth.axis) * align;
