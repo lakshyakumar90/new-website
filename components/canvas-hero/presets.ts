@@ -21,11 +21,11 @@ import type { Quat, Vec3 } from "./types";
 export function presetPose(kind: number, i: number, t: number) {
   const pose = (x: number, y: number, z: number, h: number, q: Quat = [0, 0, 0, 1]) =>
     ({ at: [x, y, z] as Vec3, h, q });
-  const a = (i * Math.PI) / 6 + t * 1.4;
+  const a = (i * Math.PI) / 6 + t * 1.15;
 
   switch (kind) {
     case 0: {
-      // SEO — Carousels: airy tilted orbital carousel with crisp neighbor spacing.
+      // SEO — Carousels: large, bold, airy 3D orbital carousel.
       const p = CATEGORY_START + t * CATEGORY_STEP;
       const join = FEED_START + FEED_DURATION + i * FEED_INTERVAL;
       const lastJoin = FEED_START + FEED_DURATION + 11 * FEED_INTERVAL;
@@ -36,115 +36,109 @@ export function presetPose(kind: number, i: number, t: number) {
         -1.22 +
         (SLOT_ANGLE * (p - join - easedTime)) / FEED_INTERVAL +
         (1.6 * easedTime) / CATEGORY_STEP;
-      const tilt = quatFromRotVec([0.155, 0, 0.135]);
-      const at = rotateByQuat(tilt, [0.46 * Math.sin(angle), 0, 0.46 * Math.cos(angle)]);
-      return pose(...at, 0.275, mulQuat(tilt, quatFromRotVec([0, angle, 0])));
+      const tilt = quatFromRotVec([0.145, 0, 0.125]);
+      const at = rotateByQuat(tilt, [0.47 * Math.sin(angle), 0, 0.47 * Math.cos(angle)]);
+      return pose(...at, 0.36, mulQuat(tilt, quatFromRotVec([0, angle, 0])));
     }
 
     case 1: {
-      // Local SEO — Rings: two cleanly separated concentric counter-rotating rings (zero overlap).
-      const inner = i >= 12;
-      const localAngle = inner ? -a * 0.85 + 0.26 : a * 0.8;
-      const r = inner ? 0.24 : 0.49;
-      const z = inner ? 0.16 : -0.1;
-      const h = inner ? 0.12 : 0.22;
+      // Local SEO — Single clean, proper 12-card radial circle (no inner double ring).
+      const r = 0.44;
+      const z = 0.04 * Math.cos(a) - i * 0.002;
       return pose(
-        r * Math.sin(localAngle),
-        r * Math.cos(localAngle),
+        r * Math.sin(a),
+        r * Math.cos(a),
         z,
-        h,
-        quatFromEulerXYZ(0.04, 0.04, -localAngle),
+        0.295,
+        quatFromEulerXYZ(0.06, 0.05, -a),
       );
     }
 
     case 2: {
-      // AI Automation — Grids: crisp, non-overlapping 3x4 editorial grid with smooth column glide.
+      // AI Agents — Grids: hero-scale 3-column editorial grid with crisp gutters & zero overlap.
       const col = (i % 3) - 1;
       const row = Math.floor(i / 3);
       const dir = col === 0 ? -1 : 1;
-      const pitchX = 0.34;
-      const pitchY = 0.48;
-      const baseRow = (1.5 - row) * pitchY;
-      // Smooth continuous vertical offset centered around t=0.5 without slamming into neighbors
-      const y = baseRow + dir * (t - 0.35) * 0.28;
-      return pose(col * pitchX, y, col === 0 ? 0.04 : -0.02, 0.41);
+      const pitchX = 0.44;
+      const pitchY = 0.64;
+      const y = (1.5 - row) * pitchY + dir * (t - 0.35) * 0.42;
+      const z = (col === 0 ? 0.06 : 0) - i * 0.002;
+      return pose(col * pitchX, y, z, 0.57);
     }
 
     case 3: {
-      // AI Agents — Rolls: balanced cylindrical vertical drum framed cleanly inside the artwork pane.
-      const slotOffset = i - 4.5 + t * 2.15;
-      const arcAngle = slotOffset * 0.82;
-      const absA = Math.abs(arcAngle);
-      const vis = 1 - smoothstep(Math.PI * 0.46, Math.PI * 0.7, absA);
-      const drumR = 0.62;
+      // Web Dev — Rolls: large, dramatic cylindrical rolling drum filling the artwork pane.
+      const slotOffset = i - 4.5 + t * 2.1;
+      const arcAngle = slotOffset * 0.84;
+      const vis = 1 - smoothstep(Math.PI * 0.46, Math.PI * 0.72, Math.abs(arcAngle));
+      const drumR = 1.16;
       return pose(
         0,
         drumR * Math.sin(arcAngle),
-        0.28 * (Math.cos(arcAngle) - 1),
-        0.54 * vis,
-        quatFromRotVec([-arcAngle * 0.88, 0, 0]),
+        0.34 * (Math.cos(arcAngle) - 1) - i * 0.002,
+        0.96 * vis,
+        quatFromRotVec([-arcAngle * 0.86, 0, 0]),
       );
     }
 
     case 4: {
-      // Web Dev — Fields: structured 3D perspective tunnel (3 concentric golden rings receding in Z).
-      // Replaces random clumping with a clean, iconic Premotio-style deep depth field.
-      const ringIdx = i % 3;
-      const slotInRing = Math.floor(i / 3); // 0..11
-      const theta = (slotInRing * Math.PI * 2) / 12 + ringIdx * 0.28 + t * 0.14;
-      const rawPhase = ((i * 0.273) % 1) + t * 0.42;
+      // E-Commerce — Fields: bold 24-card 3D depth tunnel with readable hero scale & smooth fade.
+      const ringIdx = i % 2;
+      const slotInRing = Math.floor(i / 2); // 0..11
+      const theta = (slotInRing * Math.PI * 2) / 12 + ringIdx * 0.26 + t * 0.14;
+      const rawPhase = ((i * 0.291) % 1) + t * 0.38;
       const depthPhase = ((rawPhase % 1) + 1) % 1;
-      const radialBase = ringIdx === 0 ? 0.28 : ringIdx === 1 ? 0.46 : 0.64;
-      const perspSpread = lerp(0.45, 1.38, depthPhase);
+      const radialBase = ringIdx === 0 ? 0.31 : 0.54;
+      const perspSpread = lerp(0.55, 1.32, depthPhase);
       const x = Math.cos(theta) * radialBase * perspSpread;
-      const y = Math.sin(theta) * radialBase * perspSpread * 0.92;
-      const z = lerp(-1.35, 0.36, depthPhase);
-      const scale = lerp(0.11, 0.31, depthPhase * depthPhase);
+      const y = Math.sin(theta) * radialBase * perspSpread * 0.9;
+      const z = lerp(-1.15, 0.38, depthPhase) - i * 0.001;
+      const scale = lerp(0.24, 0.64, depthPhase * depthPhase);
       const fade =
-        smoothstep(0.0, 0.16, depthPhase) * (1 - smoothstep(0.84, 1.0, depthPhase));
+        smoothstep(0.0, 0.18, depthPhase) * (1 - smoothstep(0.82, 1.0, depthPhase));
       return pose(
         x,
         y,
         z,
         scale * fade,
-        quatFromEulerXYZ(-y * 0.18, x * 0.18, 0),
+        quatFromEulerXYZ(-y * 0.14, x * 0.14, 0),
       );
     }
 
     case 5: {
-      // E-Commerce — Reveals: multi-layered telescopic diagonal cascade with crisp Z separation.
+      // Social Media — Reveals: bold hero-scale telescopic nested Z-stack (zero pop/vanish).
       const count = 12;
-      const raw = (i - t * 2.2) % count;
-      const k = raw < 0 ? raw + count : raw; // 0..12
-      const norm = k / 5.5; // 0 = front hero, 1 = back of visible stack
-      const inFade = smoothstep(0.0, 0.12, k);
-      const outFade = 1 - smoothstep(4.8, 6.2, k);
-      const h = lerp(0.56, 0.24, clamp(norm, 0, 1)) * inFade * outFade;
-      const x = lerp(-0.14, 0.22, clamp(norm, 0, 1.2));
-      const y = lerp(-0.08, 0.16, clamp(norm, 0, 1.2));
-      const z = 0.28 - k * 0.16;
+      const raw = (i - t * 1.9) % count;
+      const k = raw < 0 ? raw + count : raw;
+      const norm = clamp(k / 4.5, 0, 1);
+      const inFade = smoothstep(0.0, 0.25, k);
+      const outFade = 1 - smoothstep(4.2, 5.6, k);
+      const h = lerp(0.92, 0.44, norm) * inFade * outFade;
+      const x = lerp(-0.1, 0.16, norm);
+      const y = lerp(-0.05, 0.1, norm);
+      const z = 0.32 - k * 0.18;
       return pose(
         x,
         y,
         z,
         h,
-        quatFromEulerXYZ(0.04, -0.1 + clamp(norm, 0, 1) * 0.06, -0.02 * k),
+        quatFromEulerXYZ(0.03, -0.08 + norm * 0.05, -0.015 * k),
       );
     }
 
     default: {
-      // Growth & Ads — Trails: graceful sweeping diagonal S-curve 3D ribbon trail.
+      // PPC & Ads — Trails: large, sweeping diagonal S-curve ribbon of readable upright cards.
       const count = 12;
-      const norm = (i - (count - 1) / 2) / ((count - 1) / 2); // -1..1
-      const sweep = t * 1.85;
-      const wave = sweep - i * 0.44;
-      const x = norm * 0.39 + 0.055 * Math.sin(wave * 0.9);
-      const y = -norm * 0.24 + 0.14 * Math.sin(wave);
-      const z = -i * 0.055 + 0.22;
-      const bank = -0.14 * Math.cos(wave) - norm * 0.06;
-      const pitch = 0.08 * Math.sin(wave);
-      const h = 0.34 - Math.abs(norm) * 0.05;
-      return pose(x, y, z, h, quatFromEulerXYZ(pitch, -0.14, bank));
+      const norm = (i - (count - 1) / 2) / ((count - 1) / 2);
+      const sweep = t * 1.65;
+      const wave = sweep - i * 0.42;
+      const x = norm * 0.37 + 0.05 * Math.sin(wave * 0.9);
+      const y = -norm * 0.19 + 0.12 * Math.sin(wave);
+      const z = 0.28 - i * 0.065;
+      const bank = -0.11 * Math.cos(wave) - norm * 0.04;
+      const pitch = 0.06 * Math.sin(wave);
+      const h = 0.58 - Math.abs(norm) * 0.06;
+      return pose(x, y, z, h, quatFromEulerXYZ(pitch, -0.11, bank));
     }
   }
 }

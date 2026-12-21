@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 const NAV_LINKS = [
   { label: "Services", href: "#work" },
-  { label: "AI Systems", href: "#ai-automation" },
+  { label: "AI Agents", href: "#ai-agents" },
   { label: "About", href: "https://www.ophanimtechnologies.com/about" },
   { label: "Contact", href: "https://www.ophanimtechnologies.com/contact" },
 ] as const;

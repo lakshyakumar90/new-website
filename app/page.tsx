@@ -14,13 +14,41 @@ import Navbar from "@/components/sections/Navbar";
 import PresetSidebar from "@/components/sections/PresetSidebar";
 
 const SERVICES = [
-  { label: "SEO", id: "work" },
-  { label: "Local SEO", id: "local-seo" },
-  { label: "AI Automation", id: "ai-automation" },
-  { label: "AI Agents", id: "ai-agents" },
-  { label: "Web Dev", id: "web-dev" },
-  { label: "E-Commerce", id: "ecommerce" },
-  { label: "Growth & Ads", id: "growth" },
+  {
+    label: "SEO",
+    id: "work",
+    summary: "Technical audits, schema & #1 organic search rankings",
+  },
+  {
+    label: "Local SEO",
+    id: "local-seo",
+    summary: "Google Business Profile & Top-3 Map Pack dominance",
+  },
+  {
+    label: "AI Agents",
+    id: "ai-agents",
+    summary: "24/7 autonomous voice, chat & CRM lead qualification",
+  },
+  {
+    label: "Web Dev",
+    id: "web-dev",
+    summary: "Sub-second Next.js websites engineered to convert",
+  },
+  {
+    label: "E-Commerce",
+    id: "ecommerce",
+    summary: "Shopify, headless storefronts & conversion optimization",
+  },
+  {
+    label: "Social Media",
+    id: "social-media",
+    summary: "SMO, brand storytelling & organic audience growth",
+  },
+  {
+    label: "PPC & Ads",
+    id: "ppc-ads",
+    summary: "High-intent Google & Meta campaigns built for ROAS",
+  },
 ] as const;
 
 export default function Home() {
@@ -109,12 +137,12 @@ export default function Home() {
             </h1>
             <div className="opening-copy">
               <p>
-                Digital growth for ambitious brands. SEO, Local SEO, AI
-                automation &amp; custom web systems.
+                Digital growth for ambitious brands. SEO, Local SEO, AI agents
+                &amp; custom web systems.
               </p>
               <p>
-                We engineer traffic, autonomous AI agents, and high-converting
-                websites for the USA &amp; Canada.
+                We engineer traffic, social reach, and high-converting websites
+                for the USA &amp; Canada.
               </p>
               <p>Scroll to explore ↓</p>
             </div>

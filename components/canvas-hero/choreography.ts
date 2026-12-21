@@ -491,7 +491,7 @@ export class ScrollChoreography {
     cards.sort((a, b) =>
       ranks
         ? (ranks.get(a.sheetId!) ?? 0) - (ranks.get(b.sheetId!) ?? 0)
-        : b.depth - a.depth,
+        : b.depth - a.depth || (a.sheetId ?? 0) - (b.sheetId ?? 0),
     );
     if (p >= 0.79) {
       this.previousLayers.clear();
@@ -941,7 +941,7 @@ export class ScrollChoreography {
           smootherstep(0.05, 0.95, uPeel),
         ) *
         (1 - 0.12 * peelArc);
-      const corner = lerp(0.012, 0.016, uPeel);
+      const corner = lerp(0.052, 0.062, uPeel);
       let alpha = c.isFill && uGather === 0 ? 0 : 1;
 
       const keepTube = c.tubeActive && uGather < 0.99;
@@ -959,7 +959,7 @@ export class ScrollChoreography {
         : retreat;
       const sheetScale = 1 - (lead ? 0.12 : 0.68) * sink;
       const visible = (kind: number) =>
-        slot < (kind === 4 ? 36 : kind === 1 ? 24 : 12);
+        slot < (kind === 4 ? 24 : 12);
       if (sink > 0) {
         worldAt[0] =
           lerp(gridCenterX, worldAt[0], sheetScale) - vw * 0.045 * sink;
@@ -1050,8 +1050,16 @@ export class ScrollChoreography {
         );
       }
 
+      const activeService = clamp(Math.round(stage), 0, 6);
+      const cardPicture =
+        enter > 0.5 && pScroll < 3.06
+          ? slot % 3 === 0
+            ? activeService
+            : (activeService + (slot % (KINDS.length - 1)) + 1) % KINDS.length
+          : c.picture;
+
       out.push({
-        picture: c.picture,
+        picture: cardPicture,
         sheetId: index,
         onRing: uGather === 1 && flight === 0 && reveal === 0,
         worldAt,
