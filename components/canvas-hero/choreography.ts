@@ -405,11 +405,11 @@ export class ScrollChoreography {
         restOrdered.push(card);
       }
     }
-    // Place AI Agents (picture 2) at inner ring index 3 (top crown at end of Rings)
+    // Place AI Agents (picture 2) at inner ring index 4 (slot 16 = top crown of inner ring at end of Rings)
     const aiIdx = innerOrdered.findIndex((c) => c.picture === 2);
-    if (aiIdx >= 0 && aiIdx !== 3 && innerOrdered.length > 3) {
-      const tmp = innerOrdered[3]!;
-      innerOrdered[3] = innerOrdered[aiIdx]!;
+    if (aiIdx >= 0 && aiIdx !== 4 && innerOrdered.length > 4) {
+      const tmp = innerOrdered[4]!;
+      innerOrdered[4] = innerOrdered[aiIdx]!;
       innerOrdered[aiIdx] = tmp;
     }
     [...innerOrdered, ...restOrdered].forEach((card, i) => {
@@ -984,7 +984,7 @@ export class ScrollChoreography {
           smootherstep(0.05, 0.95, uPeel),
         ) *
         (1 - 0.12 * peelArc);
-      const corner = lerp(0.038, 0.046, uPeel) + rollWeight * 0.068;
+      const corner = lerp(0.038, 0.046, uPeel) + rollWeight * 0.078;
       let alpha = c.isFill && uGather === 0 ? 0 : 1;
 
       const keepTube = c.tubeActive && uGather < 0.99;
@@ -1001,8 +1001,12 @@ export class ScrollChoreography {
         ? smootherstep(1.15, 1.37, pScroll) * (1 - enter)
         : retreat;
       const sheetScale = 1 - (lead ? 0.12 : 0.68) * sink;
-      const visible = (kind: number) =>
-        slot < (kind === 1 ? 22 : kind === 4 ? 36 : 12);
+      const visible = (kind: number) => {
+        if (kind === 1) return slot < 22;
+        if (kind === 2) return (slot < 12 && slot !== 10) || slot === 16;
+        if (kind === 4) return slot < 36;
+        return slot < 12;
+      };
       if (sink > 0) {
         worldAt[0] =
           lerp(gridCenterX, worldAt[0], sheetScale) - vw * 0.045 * sink;
@@ -1025,6 +1029,7 @@ export class ScrollChoreography {
             : 0;
         const GRIDS_SLOT_BY_PICTURE = [0, 2, 4, 1, 3, 5, 6, 7, 8, 9, 10, 11];
         const poseSlotFor = (kind: number) => {
+          if (kind === 2 && slot === 16) return 4; // Top inner-ring AI Agents grows straight into hero center
           if (!lead || kind === 0 || kind === 1) return slot;
           if (kind === 2) return GRIDS_SLOT_BY_PICTURE[c.picture % 12];
           if (kind === 3) return (c.picture - 3 + 4 + 12) % 12;
@@ -1096,7 +1101,10 @@ export class ScrollChoreography {
               (current === 0 ? unit : 320) * a.at[2] - (tuckedReveal ? 56 * (1 - mix) : 0),
               320 * b.at[2],
               mix,
-            ),
+            ) +
+              (current === 1 && next === 2 && slot === 16
+                ? 180 * smoothstep(0.04, 0.42, mix)
+                : 0),
             -slot * 11.2,
             stack,
           ),
@@ -1121,7 +1129,7 @@ export class ScrollChoreography {
       const baseAxisVal =
         c.smooth.axis + wrapHalfPi(targetAxis - c.smooth.axis) * align;
       const finalBend =
-        lerp(baseBendVal, -0.46, carouselWeight) - rollWeight * 0.14;
+        lerp(baseBendVal, -0.46, carouselWeight) - rollWeight * 0.56;
       const finalAxis = lerp(
         lerp(baseAxisVal, 0, carouselWeight),
         Math.PI / 2,
