@@ -54,24 +54,25 @@ export function presetPose(kind: number, i: number, t: number) {
     }
 
     case 1: {
-      // Local SEO — Rings: two crisp concentric counter-rotating radial pinwheel rings (outer 12 + inner 10).
-      // Matches Carousel angular direction so cards bloom smoothly into circles with zero center crossing.
+      // Local SEO — Rings: two crisp concentric counter-rotating radial rings (outer 12 + inner 10).
+      // Inner ring stays strictly behind outer ring (z = -0.16 vs +0.08) so inner cards never
+      // pass through or Z-fight with outer cards during transition or rotation.
       const inner = i >= 12;
       const idx = inner ? i - 12 : i;
       const count = inner ? 10 : 12;
       const baseAngle = ((10 - idx) * (Math.PI * 2)) / count;
       const angle = inner
-        ? baseAngle - t * 1.15 - 0.18
+        ? baseAngle - t * 1.15 - 0.14
         : baseAngle + t * 1.05;
-      const r = inner ? 0.205 : 0.418;
-      const h = inner ? 0.168 : 0.242;
-      const z = (inner ? 0.08 : 0) - idx * 0.002;
+      const r = inner ? 0.212 : 0.435;
+      const h = inner ? 0.150 : 0.232;
+      const z = (inner ? -0.16 : 0.08) - idx * 0.006;
       return pose(
         r * Math.sin(angle),
         r * Math.cos(angle),
         z,
         h,
-        quatFromEulerXYZ(0.05, 0.05, -angle + (inner ? -0.22 : 0.24)),
+        quatFromEulerXYZ(0.04, 0.04, -angle + (inner ? -0.16 : 0.20)),
       );
     }
 

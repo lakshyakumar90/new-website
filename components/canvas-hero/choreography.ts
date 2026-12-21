@@ -1084,7 +1084,7 @@ export class ScrollChoreography {
           worldAt[2],
           lerp(
             lerp(
-              (current === 0 ? unit : 320) * a.at[2] - (tuckedReveal ? 28 * (1 - mix) : 0),
+              (current === 0 ? unit : 320) * a.at[2] - (tuckedReveal ? 56 * (1 - mix) : 0),
               320 * b.at[2],
               mix,
             ),
