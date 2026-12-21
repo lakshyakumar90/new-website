@@ -1097,19 +1097,30 @@ export class ScrollChoreography {
         );
       }
 
+      const carouselWeight =
+        lead && current === 0 ? enter * enter * (1 - mix) : 0;
+      const baseBendVal = lerp(c.smooth.bend, clampedBend, align);
+      const baseAxisVal =
+        c.smooth.axis + wrapHalfPi(targetAxis - c.smooth.axis) * align;
+      const finalBend =
+        lerp(baseBendVal, -0.46, carouselWeight) - rollWeight * 1.35;
+      const finalAxis = lerp(
+        lerp(baseAxisVal, 0, carouselWeight),
+        Math.PI / 2,
+        rollWeight,
+      );
+      const finalFlutter =
+        lerp(c.smooth.flutter, clampedFlutter, align) * (1 - carouselWeight);
+
       out.push({
         picture: c.picture,
         sheetId: index,
         onRing: uGather === 1 && flight === 0 && reveal === 0,
         worldAt,
         q: orientation,
-        bend: lerp(c.smooth.bend, clampedBend, align) - rollWeight * 1.35,
-        axis: lerp(
-          c.smooth.axis + wrapHalfPi(targetAxis - c.smooth.axis) * align,
-          Math.PI / 2,
-          rollWeight,
-        ),
-        flutter: lerp(c.smooth.flutter, clampedFlutter, align),
+        bend: finalBend,
+        axis: finalAxis,
+        flutter: finalFlutter,
         phase: c.smooth.phase,
         size: previewSize,
         corner,
@@ -1118,7 +1129,7 @@ export class ScrollChoreography {
         flightDepth: uPeel,
         carouselLens:
           lead && current === 0
-            ? (0.76 * enter ** 3 * (1 - mix)) / unit
+            ? (0.92 * enter ** 3 * (1 - mix)) / unit
             : 0,
         tube: [tubeToward, c.s, c.roll, keepTube ? size : 0],
         way: [

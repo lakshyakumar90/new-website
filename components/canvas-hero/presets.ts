@@ -35,9 +35,9 @@ export function presetPose(kind: number, i: number, t: number) {
         -1.22 +
         (SLOT_ANGLE * (p - join - easedTime)) / FEED_INTERVAL +
         (1.6 * easedTime) / CATEGORY_STEP;
-      const tilt = quatFromRotVec([0.155, 0, 0.135]);
-      const at = rotateByQuat(tilt, [0.49 * Math.sin(angle), 0, 0.49 * Math.cos(angle)]);
-      return pose(...at, 0.285, mulQuat(tilt, quatFromRotVec([0, angle, 0])));
+      const tilt = quatFromRotVec([0.195, 0, 0.145]);
+      const at = rotateByQuat(tilt, [0.475 * Math.sin(angle), 0, 0.475 * Math.cos(angle)]);
+      return pose(...at, 0.255, mulQuat(tilt, quatFromRotVec([0, angle, 0])));
     }
 
     case 1: {
