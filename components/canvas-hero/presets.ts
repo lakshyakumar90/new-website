@@ -67,7 +67,8 @@ export function presetPose(kind: number, i: number, t: number) {
       const dir = col === 0 ? -1 : 1;
       const pitchX = 0.90;
       const pitchY = 1.27;
-      const y = (1.5 - row) * pitchY + dir * (t - 0.15) * 0.88;
+      const rowOffset = col === 0 ? 1.12 - row : 1.5 - row;
+      const y = rowOffset * pitchY + dir * (t - 0.15) * 0.88;
       const z = (col === 0 ? 0.04 : 0) - i * 0.002;
       return pose(col * pitchX, y, z, 1.18);
     }
@@ -88,7 +89,15 @@ export function presetPose(kind: number, i: number, t: number) {
     }
 
     case 4: {
-      // E-Commerce — Fields: deep 36-card 3D starfield gliding forward through perspective depth.
+      // E-Commerce — Fields: deep 36-card 3D starfield with primary service card gliding front-center.
+      if (i === 0) {
+        return pose(
+          0.02 + Math.sin(t * 2.1) * 0.03,
+          -0.02 + Math.cos(t * 1.7) * 0.025,
+          0.42,
+          0.62,
+        );
+      }
       const hashX = (((Math.sin(i * 127.1 + 31.7) * 43758.5453) % 1) + 1) % 1;
       const hashY = (((Math.sin(i * 269.5 + 183.3) * 43758.5453) % 1) + 1) % 1;
       const px = (hashX * 2 - 1) * 0.62;

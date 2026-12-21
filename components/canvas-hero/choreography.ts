@@ -408,7 +408,14 @@ export class ScrollChoreography {
     [...innerOrdered, ...restOrdered].forEach((card, i) => {
       card.previewSlot = i + 12;
     });
-    void leadSelected;
+    // Place SEO (picture 0) in slot 9 so it lands dead front-center of the SEO Carousel.
+    const seoLead = leadSelected.find((card) => card.picture === 0);
+    const frontLead = leadSelected.find((card) => card.previewSlot === 9);
+    if (seoLead && frontLead && seoLead !== frontLead) {
+      const prevSlot = seoLead.previewSlot;
+      seoLead.previewSlot = 9;
+      frontLead.previewSlot = prevSlot;
+    }
     this.frozenCards = cards;
   }
 
@@ -1011,12 +1018,21 @@ export class ScrollChoreography {
           lead && current === 0
             ? remaining - FEED_INTERVAL * Math.tanh(remaining / FEED_INTERVAL)
             : 0;
+        const poseSlotFor = (kind: number) => {
+          if (!lead || kind === 0) return slot;
+          if (kind === 1) return (c.picture - 1 + 12) % 12;
+          if (kind === 2) return (c.picture - 2 + 4 + 12) % 12;
+          if (kind === 3) return (c.picture - 3 + 4 + 12) % 12;
+          if (kind === 4) return (c.picture - 4 + 12) % 12;
+          if (kind === 5) return (c.picture - 5 + 2 + 12) % 12;
+          return (c.picture - 6 + 12) % 12;
+        };
         const a = presetPose(
           current,
-          slot,
+          poseSlotFor(current),
           stage - current + feed / CATEGORY_STEP,
         );
-        const b = presetPose(next, slot, stage - next);
+        const b = presetPose(next, poseSlotFor(next), stage - next);
         const stack = smootherstep(2.98, 3.22, pScroll);
         const editor = smootherstep(3.38, TRACK_END, pScroll);
         const fan = slot - 3.5;
