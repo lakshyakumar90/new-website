@@ -977,7 +977,7 @@ export class ScrollChoreography {
           smootherstep(0.05, 0.95, uPeel),
         ) *
         (1 - 0.12 * peelArc);
-      const corner = lerp(0.038, 0.046, uPeel) + rollWeight * 0.018;
+      const corner = lerp(0.038, 0.046, uPeel) + rollWeight * 0.052;
       let alpha = c.isFill && uGather === 0 ? 0 : 1;
 
       const keepTube = c.tubeActive && uGather < 0.99;
@@ -1016,9 +1016,10 @@ export class ScrollChoreography {
           lead && current === 0
             ? remaining - FEED_INTERVAL * Math.tanh(remaining / FEED_INTERVAL)
             : 0;
+        const GRIDS_SLOT_BY_PICTURE = [0, 2, 4, 1, 3, 5, 6, 7, 8, 9, 10, 11];
         const poseSlotFor = (kind: number) => {
           if (!lead || kind === 0 || kind === 1) return slot;
-          if (kind === 2) return (c.picture - 2 + 4 + 12) % 12;
+          if (kind === 2) return GRIDS_SLOT_BY_PICTURE[c.picture % 12];
           if (kind === 3) return (c.picture - 3 + 4 + 12) % 12;
           if (kind === 4) return (c.picture - 4 + 12) % 12;
           if (kind === 5) return (c.picture - 5 + 2 + 12) % 12;
@@ -1113,7 +1114,7 @@ export class ScrollChoreography {
       const baseAxisVal =
         c.smooth.axis + wrapHalfPi(targetAxis - c.smooth.axis) * align;
       const finalBend =
-        lerp(baseBendVal, -0.46, carouselWeight) - rollWeight * 1.35;
+        lerp(baseBendVal, -0.46, carouselWeight) - rollWeight * 0.18;
       const finalAxis = lerp(
         lerp(baseAxisVal, 0, carouselWeight),
         Math.PI / 2,

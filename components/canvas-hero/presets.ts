@@ -76,30 +76,43 @@ export function presetPose(kind: number, i: number, t: number) {
     }
 
     case 2: {
-      // AI Agents — Grids: dramatic Premotio-scale 3-column editorial grid with alternating vertical glides.
+      // AI Agents — Grids: Premotio 3-column editorial grid with hero entry, mid-scroll zoom-out
+      // showing all 3 alternating columns cleanly, and smooth zoom-in onto Web Dev for Rolls.
       const col = (i % 3) - 1;
       const row = Math.floor(i / 3);
-      const dir = col === 0 ? -1 : 1;
-      const pitchX = 0.90;
-      const pitchY = 1.27;
-      const rowOffset = col === 0 ? 1.12 - row : 1.5 - row;
-      const y = rowOffset * pitchY + dir * (t - 0.15) * 0.88;
-      const z = (col === 0 ? 0.04 : 0) - i * 0.002;
-      return pose(col * pitchX, y, z, 1.18);
+      // Smooth zoom-out bell curve in the middle of Grids so all 3 columns frame cleanly in-pane
+      const zoomOut = smoothstep(0.10, 0.34, t) * (1 - smoothstep(0.46, 0.72, t));
+      const zoom = lerp(1.0, 0.56, zoomOut);
+      // Center column glides down from row 1 (AI Agents) -> row 0 (Web Dev); side columns glide opposite
+      const colGlide = smoothstep(0.06, 0.64, t);
+      const pitchX = 0.79 * zoom;
+      const pitchY = 1.07 * zoom;
+      const h = 0.97 * zoom;
+      const rowOffset = col === 0 ? 1 - row - colGlide : 1.35 - row + colGlide * 0.92;
+      const y = rowOffset * pitchY;
+      // Keep center column cleanly in front during handoff into Rolls
+      const z = (col === 0 ? 0.08 : -0.06) - i * 0.002;
+      return pose(col * pitchX, y, z, h);
     }
 
     case 3: {
-      // Web Dev — Rolls: giant cylindrical vertical rolling drum filling the artwork pane.
-      const slotOffset = i - 4.5 + t * 2.25;
-      const arcAngle = slotOffset * 0.88;
-      const vis = 1 - smoothstep(Math.PI * 0.46, Math.PI * 0.70, Math.abs(arcAngle));
-      const drumR = 1.36;
+      // Web Dev — Rolls: crisp single-focus centered vertical drum with generous margins,
+      // bold rounded corners, and zero vertical overlap between adjacent cards.
+      const slotOffset = i - 4 + (t - 0.30) * 1.25;
+      const arcAngle = slotOffset * 1.10;
+      const vis = 1 - smoothstep(Math.PI * 0.38, Math.PI * 0.52, Math.abs(arcAngle));
+      const drumR = 1.56;
+      const isCenter = Math.abs(arcAngle) < 0.45;
+      // Push off-drum cards smoothly outward off-screen instead of shrinking in center
+      const offX = vis < 0.01 ? ((i % 2 === 0 ? -1 : 1) * 1.55) : 0;
+      const y = vis < 0.01 ? Math.sign(slotOffset || 1) * 1.65 : drumR * Math.sin(arcAngle);
+      const z = (isCenter ? 0.12 : -0.18) + 0.32 * (Math.cos(arcAngle) - 1) - i * 0.002;
       return pose(
-        0,
-        drumR * Math.sin(arcAngle),
-        0.28 * (Math.cos(arcAngle) - 1) - i * 0.002,
-        1.28 * vis,
-        quatFromRotVec([-arcAngle * 0.85, 0, 0]),
+        offX,
+        y,
+        z,
+        1.04 * vis,
+        quatFromRotVec([-clamp(arcAngle, -1.2, 1.2) * 0.68, 0, 0]),
       );
     }
 
