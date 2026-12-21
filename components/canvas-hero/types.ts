@@ -1,12 +1,16 @@
 export type PosterKind =
-  | "red"
-  | "blue"
-  | "paper"
-  | "upward"
-  | "signal"
-  | "nor"
-  | "building"
-  | "rainbow";
+  | "seo"
+  | "local-seo"
+  | "ai-agents"
+  | "web-dev"
+  | "ecommerce"
+  | "social-media"
+  | "ppc-ads"
+  | "ui-ux"
+  | "mobile-apps"
+  | "web-apps"
+  | "data-bi"
+  | "ai-seo";
 
 export type Vec2 = [number, number];
 export type Vec3 = [number, number, number];

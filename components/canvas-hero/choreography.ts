@@ -361,6 +361,8 @@ export class ScrollChoreography {
       const w = Math.max(0.2, 1 - (z * GRID_DEPTH) / vh);
       return { card, x: x / w / halfWidth, y: y / w / vh };
     });
+    const usedLeadPictures = new Set<number>();
+    const leadSelected: FrozenCard[] = [];
     for (let i = 0; i < 12; i++) {
       const col = Math.floor(i / 3);
       const row = i % 3;
@@ -371,13 +373,42 @@ export class ScrollChoreography {
       const distance = (c: (typeof candidates)[number]) =>
         (c.x - x) ** 2 + 4 * (c.y - y) ** 2;
       candidates.sort((a, b) => distance(a) - distance(b));
-      candidates.shift()!.card.previewSlot = i;
+      const uniqueIdx = candidates.findIndex(
+        (c) => !usedLeadPictures.has(c.card.picture),
+      );
+      const picked = candidates.splice(uniqueIdx >= 0 ? uniqueIdx : 0, 1)[0]!.card;
+      if (usedLeadPictures.has(picked.picture)) {
+        for (let pic = 0; pic < KINDS.length; pic++) {
+          if (!usedLeadPictures.has(pic)) {
+            picked.picture = pic;
+            break;
+          }
+        }
+      }
+      usedLeadPictures.add(picked.picture);
+      picked.previewSlot = i;
+      leadSelected.push(picked);
     }
-    candidates
-      .sort((a, b) => a.card.releaseIndex - b.card.releaseIndex)
-      .forEach(({ card }, i) => {
-        card.previewSlot = i + 12;
-      });
+
+    // Also keep the 10 inner-ring cards (slots 12..21) unique within the inner ring.
+    const usedInnerPictures = new Set<number>();
+    const remaining = candidates.sort(
+      (a, b) => a.card.releaseIndex - b.card.releaseIndex,
+    );
+    const innerOrdered: FrozenCard[] = [];
+    const restOrdered: FrozenCard[] = [];
+    for (const { card } of remaining) {
+      if (innerOrdered.length < 10 && !usedInnerPictures.has(card.picture)) {
+        usedInnerPictures.add(card.picture);
+        innerOrdered.push(card);
+      } else {
+        restOrdered.push(card);
+      }
+    }
+    [...innerOrdered, ...restOrdered].forEach((card, i) => {
+      card.previewSlot = i + 12;
+    });
+    void leadSelected;
     this.frozenCards = cards;
   }
 

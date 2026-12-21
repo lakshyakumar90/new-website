@@ -41,17 +41,21 @@ export const POSTER_H = 600;
 export const ATLAS_W = 2048;
 export const ATLAS_H = 2048;
 export const CELL_W = 512;
-export const CELL_H = 1024;
+export const CELL_H = 640;
 
 export const KINDS: PosterKind[] = [
-  "red",
-  "blue",
-  "paper",
-  "upward",
-  "signal",
-  "nor",
-  "building",
-  "rainbow",
+  "seo",
+  "local-seo",
+  "ai-agents",
+  "web-dev",
+  "ecommerce",
+  "social-media",
+  "ppc-ads",
+  "ui-ux",
+  "mobile-apps",
+  "web-apps",
+  "data-bi",
+  "ai-seo",
 ];
 
 // Aerodynamic flight table constants
