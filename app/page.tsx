@@ -13,14 +13,14 @@ import EditorialPanel from "@/components/sections/EditorialPanel";
 import Navbar from "@/components/sections/Navbar";
 import PresetSidebar from "@/components/sections/PresetSidebar";
 
-const CATEGORIES = [
-  "Carousels",
-  "Rings",
-  "Grids",
-  "Rolls",
-  "Fields",
-  "Reveals",
-  "Trails",
+const SERVICES = [
+  { label: "SEO", id: "work" },
+  { label: "Local SEO", id: "local-seo" },
+  { label: "AI Automation", id: "ai-automation" },
+  { label: "AI Agents", id: "ai-agents" },
+  { label: "Web Dev", id: "web-dev" },
+  { label: "E-Commerce", id: "ecommerce" },
+  { label: "Growth & Ads", id: "growth" },
 ] as const;
 
 export default function Home() {
@@ -36,7 +36,7 @@ export default function Home() {
   }, []);
 
   const stage = (scrollP - CATEGORY_START) / CATEGORY_STEP;
-  const cursor = Math.min(6, Math.max(0, stage));
+  const cursor = Math.min(SERVICES.length - 1, Math.max(0, stage));
   const opening = 1 - smootherstep(0.015, 0.135, scrollP);
   const presetsVisible =
     smootherstep(1.42, 1.52, scrollP) * (1 - smootherstep(2.96, 3.14, scrollP));
@@ -55,10 +55,10 @@ export default function Home() {
         className="relative"
         style={{ height: `${100 + TRACK_END * 600}dvh` }}
       >
-        {CATEGORIES.map((label, i) => (
+        {SERVICES.map((service, i) => (
           <div
-            key={label}
-            id={i ? label.toLowerCase() : "work"}
+            key={service.id}
+            id={service.id}
             className="absolute"
             style={{ top: `${600 * (CATEGORY_START + i * CATEGORY_STEP)}dvh` }}
           />
@@ -90,18 +90,18 @@ export default function Home() {
           >
             <h1>
               <span>
-                Designed
+                Built to
                 <br />
-                already
+                rank
               </span>
               <span>
-                Now make
+                Ready to
                 <br />
-                it (
-                <span className="move-marquee" aria-label="move">
+                (
+                <span className="move-marquee" aria-label="scale">
                   <span className="move-marquee__track" aria-hidden="true">
-                    <span>move</span>
-                    <span>move</span>
+                    <span>scale</span>
+                    <span>scale</span>
                   </span>
                 </span>
                 )
@@ -109,11 +109,12 @@ export default function Home() {
             </h1>
             <div className="opening-copy">
               <p>
-                Motion presets for designers. Bring posters, layouts and still
-                images to life.
+                Digital growth for ambitious brands. SEO, Local SEO, AI
+                automation &amp; custom web systems.
               </p>
               <p>
-                Drop in your work. Choose a movement. Fine-tune the details.
+                We engineer traffic, autonomous AI agents, and high-converting
+                websites for the USA &amp; Canada.
               </p>
               <p>Scroll to explore ↓</p>
             </div>
@@ -126,13 +127,13 @@ export default function Home() {
               transform: `translate3d(${sloganX.toFixed(2)}%, 0, 0)`,
             }}
           >
-            Take the shortcut. Kill the (template) look.
+            Outrank competitors. Automate the (busywork) away.
           </div>
 
           <EditorialPanel scrollP={scrollP} curtainP={curtainP} exit={exit} />
 
           <PresetSidebar
-            categories={CATEGORIES}
+            categories={SERVICES}
             scrollP={scrollP}
             cursor={cursor}
             presetsVisible={presetsVisible}

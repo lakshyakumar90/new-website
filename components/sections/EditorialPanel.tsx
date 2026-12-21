@@ -88,25 +88,25 @@ export default function EditorialPanel({
       <div className="w-full max-w-[520px]">
         <h2 className="text-[clamp(3rem,6.1vw,5.4rem)] font-medium leading-[0.95] tracking-[-0.042em] text-[#141416]">
           <EditorialHeadlineLine
-            text="Start with"
+            text="Turn traffic"
             scrollP={scrollP}
             start={0.67}
           />
           <span className="max-md:hidden">
             <EditorialHeadlineLine
-              text="the good"
+              text="into real"
               scrollP={scrollP}
               start={0.705}
             />
             <EditorialHeadlineLine
-              text="part"
+              text="growth"
               scrollP={scrollP}
               start={0.74}
             />
           </span>
           <span className="md:hidden">
             <EditorialHeadlineLine
-              text="the good part"
+              text="into real growth"
               scrollP={scrollP}
               start={0.705}
             />
@@ -116,12 +116,14 @@ export default function EditorialPanel({
         <div className="mt-10 grid grid-cols-1 gap-5 text-[14.5px] font-medium leading-[1.48] tracking-[-0.01em] text-[#2c2c2e] sm:mt-12 sm:grid-cols-2 sm:gap-8">
           <div className="overflow-hidden">
             <p style={copy1Style}>
-              Hundreds of handcrafted motion presets, built for designers.
+              Web development, technical SEO, and AI systems built under one
+              roof for US &amp; Canadian businesses.
             </p>
           </div>
           <div className="overflow-hidden sm:mt-9">
             <p style={copy2Style}>
-              Pick the movement. Drop in your work. Skip the blank timeline.
+              From Local SEO dominance to autonomous AI agents—skip the
+              patchwork agency stack.
             </p>
           </div>
         </div>
@@ -137,7 +139,7 @@ export default function EditorialPanel({
               href="#work"
               className="group inline-flex items-center gap-2.5 rounded-full bg-[#242426] px-5.5 py-2.5 text-[13.5px] font-medium tracking-[-0.01em] text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] transition-all duration-200 hover:bg-[#111113] active:scale-[0.98]"
             >
-              Explore presets
+              Explore services
               <span
                 aria-hidden="true"
                 className="inline-block transition-transform duration-200 group-hover:translate-x-0.5"

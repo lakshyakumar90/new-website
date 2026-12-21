@@ -79,10 +79,11 @@ body {
 
 .move-marquee {
   display: inline-flex;
+  justify-content: flex-start;
   overflow: hidden;
   vertical-align: -0.06em;
-  width: 2.38em;
-  margin: 0 0.04em;
+  width: 2.16em;
+  margin: 0 0.03em;
   white-space: nowrap;
 }
 
@@ -90,11 +91,14 @@ body {
   display: inline-flex;
   flex-shrink: 0;
   will-change: transform;
-  animation: moveMarquee 2.9s linear infinite;
+  animation: moveMarquee 4.2s ease-in-out infinite;
 }
 
 .move-marquee__track span {
-  padding-right: 0.28em;
+  display: inline-block;
+  min-width: 2.16em;
+  text-align: center;
+  padding-right: 0.36em;
 }
 
 @keyframes moveMarquee {
@@ -173,7 +177,7 @@ body {
   align-items: center;
   padding-left: 5.2vw;
   pointer-events: none;
-  font-size: min(6.6vw, 11.4dvh);
+  font-size: min(5.4vw, 9.6dvh);
   line-height: 1.08;
   letter-spacing: -0.055em;
   font-weight: 500;
