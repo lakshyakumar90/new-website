@@ -37,8 +37,7 @@ export function presetPose(kind: number, i: number, t: number) {
       const angle =
         -1.22 +
         (SLOT_ANGLE * (p - join - easedTime)) / FEED_INTERVAL +
-        (1.6 * easedTime) / CATEGORY_STEP +
-        (isTucked ? -0.05 : 0);
+        (1.6 * easedTime) / CATEGORY_STEP;
       const tilt = quatFromRotVec([0.195, 0, 0.145]);
       const radius = isTucked ? 0.442 : 0.475;
       const at = rotateByQuat(tilt, [
@@ -55,24 +54,24 @@ export function presetPose(kind: number, i: number, t: number) {
 
     case 1: {
       // Local SEO — Rings: two crisp concentric counter-rotating radial rings (outer 12 + inner 10).
-      // Inner ring stays strictly behind outer ring (z = -0.16 vs +0.08) so inner cards never
-      // pass through or Z-fight with outer cards during transition or rotation.
+      // Uses y = -r * cos(angle) with the exact same angular phase as Carousels so the horizontal
+      // 3D ring hinges smoothly 90° upright into a vertical circle — zero collapse, zero pass-through.
       const inner = i >= 12;
       const idx = inner ? i - 12 : i;
       const count = inner ? 10 : 12;
-      const baseAngle = ((10 - idx) * (Math.PI * 2)) / count;
+      const baseAngle = 0.165 - (idx * (Math.PI * 2)) / count;
       const angle = inner
-        ? baseAngle - t * 1.15 - 0.14
+        ? baseAngle - t * 1.15 - 0.12
         : baseAngle + t * 1.05;
       const r = inner ? 0.212 : 0.435;
       const h = inner ? 0.150 : 0.232;
-      const z = (inner ? -0.16 : 0.08) - idx * 0.006;
+      const z = (inner ? -0.18 : 0.08) - idx * 0.006;
       return pose(
         r * Math.sin(angle),
-        r * Math.cos(angle),
+        -r * Math.cos(angle),
         z,
         h,
-        quatFromEulerXYZ(0.04, 0.04, -angle + (inner ? -0.16 : 0.20)),
+        quatFromEulerXYZ(0.04, 0.04, angle - Math.PI + (inner ? -0.16 : 0.18)),
       );
     }
 

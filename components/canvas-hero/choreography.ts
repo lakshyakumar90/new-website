@@ -408,10 +408,11 @@ export class ScrollChoreography {
     [...innerOrdered, ...restOrdered].forEach((card, i) => {
       card.previewSlot = i + 12;
     });
-    // Assign sequential circular slots so SEO (picture 0) is slot 9 (dead front-center of Carousel)
-    // and Local SEO (picture 1) is slot 10, keeping exact angular order from Carousels into Rings.
+    // Map the 12 unique lead cards to circular slots so SEO (0) lands front-center of Carousels (slot 9)
+    // and Local SEO (1) lands upright at the top crown of Rings (slot 6), preserving clean hinge order.
+    const slotByPicture = [9, 6, 10, 11, 0, 1, 2, 3, 4, 5, 7, 8];
     leadSelected.forEach((card) => {
-      card.previewSlot = (card.picture + 9) % 12;
+      card.previewSlot = slotByPicture[card.picture % 12];
     });
     this.frozenCards = cards;
   }
