@@ -984,7 +984,7 @@ export class ScrollChoreography {
           smootherstep(0.05, 0.95, uPeel),
         ) *
         (1 - 0.12 * peelArc);
-      const corner = lerp(0.038, 0.046, uPeel) + rollWeight * 0.078;
+      const corner = lerp(0.038, 0.046, uPeel) + rollWeight * 0.084;
       let alpha = c.isFill && uGather === 0 ? 0 : 1;
 
       const keepTube = c.tubeActive && uGather < 0.99;
@@ -1027,7 +1027,7 @@ export class ScrollChoreography {
           lead && current === 0
             ? remaining - FEED_INTERVAL * Math.tanh(remaining / FEED_INTERVAL)
             : 0;
-        const GRIDS_SLOT_BY_PICTURE = [0, 2, 4, 1, 3, 5, 6, 7, 8, 9, 10, 11];
+        const GRIDS_SLOT_BY_PICTURE = [0, 2, 4, 1, 7, 5, 6, 3, 8, 9, 10, 11];
         const poseSlotFor = (kind: number) => {
           if (kind === 2 && slot === 16) return 4; // Top inner-ring AI Agents grows straight into hero center
           if (!lead || kind === 0 || kind === 1) return slot;
@@ -1037,6 +1037,15 @@ export class ScrollChoreography {
           if (kind === 5) return (c.picture - 5 + 2 + 12) % 12;
           return (c.picture - 6 + 12) % 12;
         };
+        // Staggered Rings -> Grids breakout matching Premotio 00:11-00:13:
+        // Top inner-ring AI Agents (slot 16) breaks out FIRST while the double-ring stays cleanly intact,
+        // then the remaining ring cards smoothly fan out into the 3-column grid behind it.
+        const cardMix =
+          current === 1 && next === 2
+            ? slot === 16
+              ? smootherstep(0.0, 0.62, mix)
+              : smootherstep(0.34, 1.0, mix)
+            : mix;
         const a = presetPose(
           current,
           poseSlotFor(current),
@@ -1059,12 +1068,12 @@ export class ScrollChoreography {
         const tuckedReveal =
           current === 0 && next === 1 && !visible(current) && visible(next);
         const startH = tuckedReveal
-          ? a.h * smoothstep(0.0, 0.16, mix)
+          ? a.h * smoothstep(0.0, 0.16, cardMix)
           : visible(current)
             ? a.h
             : 0;
         const height = lerp(
-          unit * lerp(startH, visible(next) ? b.h : 0, mix),
+          unit * lerp(startH, visible(next) ? b.h : 0, cardMix),
           stackH,
           stack,
         );
@@ -1078,7 +1087,7 @@ export class ScrollChoreography {
         const fanScale = lerp(1, 0.56, editor);
         worldAt[0] = lerp(
           worldAt[0],
-          px + unit * lerp(lerp(a.at[0], b.at[0], mix), fan * 0.038 * fanScale, stack),
+          px + unit * lerp(lerp(a.at[0], b.at[0], cardMix), fan * 0.038 * fanScale, stack),
           enter,
         );
         worldAt[1] =
@@ -1087,7 +1096,7 @@ export class ScrollChoreography {
             py +
               unit *
                 lerp(
-                  lerp(a.at[1], b.at[1], mix),
+                  lerp(a.at[1], b.at[1], cardMix),
                   -Math.abs(fan) * 0.014 * fanScale,
                   stack,
                 ),
@@ -1098,12 +1107,12 @@ export class ScrollChoreography {
           worldAt[2],
           lerp(
             lerp(
-              (current === 0 ? unit : 320) * a.at[2] - (tuckedReveal ? 56 * (1 - mix) : 0),
+              (current === 0 ? unit : 320) * a.at[2] - (tuckedReveal ? 56 * (1 - cardMix) : 0),
               320 * b.at[2],
-              mix,
+              cardMix,
             ) +
               (current === 1 && next === 2 && slot === 16
-                ? 180 * smoothstep(0.04, 0.42, mix)
+                ? 210 * smoothstep(0.02, 0.35, mix)
                 : 0),
             -slot * 11.2,
             stack,
@@ -1113,7 +1122,7 @@ export class ScrollChoreography {
         orientation = slerpQuat(
           q,
           slerpQuat(
-            slerpQuat(a.q, b.q, mix),
+            slerpQuat(a.q, b.q, cardMix),
             quatFromRotVec([0, 0, -fan * 0.055 * fanScale]),
             stack,
           ),
@@ -1129,7 +1138,7 @@ export class ScrollChoreography {
       const baseAxisVal =
         c.smooth.axis + wrapHalfPi(targetAxis - c.smooth.axis) * align;
       const finalBend =
-        lerp(baseBendVal, -0.46, carouselWeight) - rollWeight * 0.56;
+        lerp(baseBendVal, -0.46, carouselWeight) - rollWeight * 0.74;
       const finalAxis = lerp(
         lerp(baseAxisVal, 0, carouselWeight),
         Math.PI / 2,

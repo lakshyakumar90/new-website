@@ -77,87 +77,88 @@ export function presetPose(kind: number, i: number, t: number) {
 
     case 2: {
       // AI Agents — Grids: Premotio 3-column editorial grid.
-      // 1) Top inner-ring AI Agents card (i = 4) grows straight out into the hero center.
+      // 1) Top inner-ring AI Agents card (i = 4) grows straight out in front of the intact ring.
       // 2) Whole grid zooms out smoothly (1.0 -> 0.56) while columns glide in opposite vertical
-      //    directions (center glides down so Web Dev enters center; outer columns glide upward).
-      // 3) Zooms back in onto Web Dev (i = 1) as the outer columns slide cleanly off-screen.
+      //    directions (center glides down from AI Agents -> Web Dev; side columns glide upward).
+      // 3) Zooms back in onto Web Dev (i = 1) while side columns slide cleanly off-screen left/right.
       const col = (i % 3) - 1;
       const row = Math.floor(i / 3);
       const zoomOut = smoothstep(0.08, 0.34, t) * (1 - smoothstep(0.50, 0.78, t));
       const zoom = lerp(1.0, 0.56, zoomOut);
       const colGlide = smoothstep(0.08, 0.70, t);
-      // Push outer columns slightly further outward at the very end as Rolls approaches
-      const sideSpread = col !== 0 ? smoothstep(0.68, 0.96, t) * 0.45 : 0;
+      const sideExit = col !== 0 ? smoothstep(0.64, 0.96, t) * 0.95 : 0;
       const pitchX = 0.78 * zoom;
       const pitchY = 1.06 * zoom;
       const h = 0.96 * zoom;
       const rowOffset = col === 0 ? 1 - row - colGlide : 1.42 - row + colGlide * 1.15;
       const y = rowOffset * pitchY;
-      // AI Agents leads in front at start; Web Dev leads in front at end for zero overlap
       const heroBoost = i === 4 ? (1 - colGlide) * 0.28 : i === 1 ? colGlide * 0.28 : 0;
       const z = (col === 0 ? 0.08 : -0.08) + heroBoost - i * 0.002;
-      return pose(col * (pitchX + sideSpread), y, z, h);
+      return pose(col * (pitchX + sideExit), y, z, h);
     }
 
     case 3: {
-      // Web Dev — Rolls: front-facing vertical elliptical roller matching Premotio 00:18-00:23.
-      // Starts isolated on Web Dev (i = 4) with heavily rounded sides, then rolls smoothly
-      // upward along a gentle front-facing ellipse so E-Commerce (i = 5) rolls seamlessly up
-      // from the bottom into center, ready to hand off directly into Fields.
-      const scrollRoll = smoothstep(0.18, 0.86, t);
+      // Web Dev — Rolls: true Premotio front-facing curved vertical roller (00:18-00:23).
+      // Starts completely isolated on Web Dev (i = 4) with heavily rounded corners and generous
+      // margins (zero top/bottom peeking), then rolls seamlessly flush edge-to-edge into E-Commerce (i = 5).
+      const scrollRoll = smoothstep(0.24, 0.88, t);
       const slotOffset = i - 4 - scrollRoll;
-      // Negative slotOffset rolls upward (+y), positive waits below (-y)
-      const arcAngle = -slotOffset * 0.96;
+      const arcAngle = -slotOffset * 0.86;
       const dist = Math.abs(arcAngle);
-      const vis = 1 - smoothstep(1.08, 1.38, dist);
-      const ellipY = 1.04;
-      const ellipZ = 0.36;
-      const offX = vis < 0.01 ? ((i % 2 === 0 ? -1 : 1) * 1.65) : 0;
-      const y = vis < 0.01 ? Math.sign(arcAngle || 1) * 1.75 : ellipY * Math.sin(arcAngle);
-      const z = (dist < 0.95 ? 0.14 : -0.22) + ellipZ * (Math.cos(arcAngle) - 1) - i * 0.002;
+      // Keep non-Web-Dev cards hidden until the roll actually starts, so Web Dev sits 100% solo at 00:18-00:20
+      const rollActive = i === 4 ? 1 : smoothstep(0.02, 0.16, scrollRoll);
+      const vis = (1 - smoothstep(0.96, 1.24, dist)) * rollActive;
+      const ellipY = 1.12;
+      const ellipZ = 0.42;
+      // Non-active cards exit horizontally to their own side so they NEVER cross behind Web Dev
+      const sideSign = i % 3 === 0 ? -1 : 1;
+      const offX = vis < 0.01 ? sideSign * 1.85 : 0;
+      const y = vis < 0.01 ? (i === 5 ? -1.55 : Math.sign(arcAngle || 1) * 1.65) : ellipY * Math.sin(arcAngle);
+      const z = (dist < 0.88 ? 0.14 : -0.24) + ellipZ * (Math.cos(arcAngle) - 1) - i * 0.002;
       return pose(
         offX,
         y,
         z,
-        0.96 * vis,
-        quatFromRotVec([clamp(arcAngle, -1.15, 1.15) * 0.62, 0, 0]),
+        1.06 * vis,
+        quatFromRotVec([clamp(arcAngle, -1.1, 1.1) * 0.72, 0, 0]),
       );
     }
 
     case 4: {
-      // E-Commerce — Fields: E-Commerce (i = 0) flattens from Rolls and shrinks to center while
-      // 35 depth-cloud cards peel out from behind it and drift forward in 3D Z-space.
+      // E-Commerce — Fields: E-Commerce (i = 0) flattens from Rolls to medium-large center (h=0.68)
+      // while 35 depth-cloud cards IMMEDIATELY peel out from behind it and fly through 3D Z-space.
       if (i === 0) {
-        const drift = smoothstep(0.32, 0.95, t);
+        const drift = smoothstep(0.38, 0.96, t);
         return pose(
-          lerp(0, -0.08, drift) + Math.sin(t * 2.0) * 0.02,
-          lerp(0, -0.04, drift) + Math.cos(t * 1.6) * 0.02,
-          lerp(0.28, 0.42, drift),
-          lerp(0.56, 0.46, drift),
+          lerp(0, -0.14, drift) + Math.sin(t * 2.0) * 0.02,
+          lerp(0, -0.06, drift) + Math.cos(t * 1.6) * 0.02,
+          lerp(0.26, 0.56, drift),
+          lerp(0.68, 0.36, drift) * (1 - smoothstep(0.86, 1.0, t)),
         );
       }
-      const burst = smoothstep(0.0, 0.24, t);
+      // Start burst slightly negative so cards are already peeling out from behind E-Commerce on arrival
+      const burst = smoothstep(-0.12, 0.24, t);
       const hashX = (((Math.sin(i * 127.1 + 31.7) * 43758.5453) % 1) + 1) % 1;
       const hashY = (((Math.sin(i * 269.5 + 183.3) * 43758.5453) % 1) + 1) % 1;
-      const px = (hashX * 2 - 1) * 0.72 * burst;
-      const py = (hashY * 2 - 1) * 0.62 * burst;
-      const rawPhase = (i / 36 + t * 0.54) % 1;
+      // Golden-angle radial bias + hash for balanced full-pane coverage
+      const px = (hashX * 2 - 1) * 0.76 * burst;
+      const py = (hashY * 2 - 1) * 0.66 * burst;
+      const rawPhase = (i / 36 + t * 0.62) % 1;
       const depthPhase = rawPhase < 0 ? rawPhase + 1 : rawPhase;
-      const spread = lerp(0.76, 1.20, depthPhase);
-      const depthScale = lerp(0.11, 0.50, depthPhase * depthPhase);
+      const spread = lerp(0.72, 1.24, depthPhase);
+      const depthScale = lerp(0.12, 0.54, depthPhase * depthPhase);
       const edgeFade =
-        smoothstep(0.0, 0.14, depthPhase) * (1 - smoothstep(0.84, 1.0, depthPhase));
+        smoothstep(0.0, 0.12, depthPhase) * (1 - smoothstep(0.84, 1.0, depthPhase));
       return pose(
         px * spread,
         py * spread,
-        lerp(-1.35, 0.34, depthPhase) - i * 0.0008,
+        lerp(-1.40, 0.38, depthPhase) - i * 0.0008,
         depthScale * edgeFade * burst,
       );
     }
 
     case 5: {
       // Social Media — Reveals: nested center-outward zoom stack matching Premotio 00:41-00:48.
-      // Each card grows from center directly in front of the previous full-height card.
       const cycle = t * 3.2;
       const age = cycle - i + 2.3;
       if (age <= 0 || age >= 3.4) {
@@ -171,18 +172,18 @@ export function presetPose(kind: number, i: number, t: number) {
     }
 
     default: {
-      // PPC & Ads — Trails: crisp horizontal stepped editorial cascade matching Premotio 00:51-00:57.
+      // PPC & Ads — Trails: sweeping diagonal-to-horizontal S-curve cascade matching Premotio 00:51-00:57.
       const norm = (i - 5.5) / 5.5;
-      const wave = t * 2.4 - i * 0.32;
-      const x = norm * 0.44 + 0.05 * Math.sin(wave);
-      const y = 0.04 + 0.11 * Math.sin(wave * 0.85) - Math.abs(norm) * 0.04;
-      const z = 0.22 - i * 0.036;
+      const wave = t * 2.5 - i * 0.34;
+      const x = norm * 0.46 + 0.06 * Math.sin(wave);
+      const y = -norm * 0.10 + 0.13 * Math.sin(wave * 0.85);
+      const z = 0.24 - i * 0.036;
       return pose(
         x,
         y,
         z,
-        0.54 - Math.abs(norm) * 0.05,
-        quatFromEulerXYZ(0.015, -0.03, -0.025 * Math.cos(wave)),
+        0.55 - Math.abs(norm) * 0.05,
+        quatFromEulerXYZ(0.015, -0.035, -0.03 * Math.cos(wave)),
       );
     }
   }
