@@ -405,6 +405,13 @@ export class ScrollChoreography {
         restOrdered.push(card);
       }
     }
+    // Place AI Agents (picture 2) at inner ring index 3 (top crown at end of Rings)
+    const aiIdx = innerOrdered.findIndex((c) => c.picture === 2);
+    if (aiIdx >= 0 && aiIdx !== 3 && innerOrdered.length > 3) {
+      const tmp = innerOrdered[3]!;
+      innerOrdered[3] = innerOrdered[aiIdx]!;
+      innerOrdered[aiIdx] = tmp;
+    }
     [...innerOrdered, ...restOrdered].forEach((card, i) => {
       card.previewSlot = i + 12;
     });
@@ -977,7 +984,7 @@ export class ScrollChoreography {
           smootherstep(0.05, 0.95, uPeel),
         ) *
         (1 - 0.12 * peelArc);
-      const corner = lerp(0.038, 0.046, uPeel) + rollWeight * 0.052;
+      const corner = lerp(0.038, 0.046, uPeel) + rollWeight * 0.068;
       let alpha = c.isFill && uGather === 0 ? 0 : 1;
 
       const keepTube = c.tubeActive && uGather < 0.99;
@@ -1114,7 +1121,7 @@ export class ScrollChoreography {
       const baseAxisVal =
         c.smooth.axis + wrapHalfPi(targetAxis - c.smooth.axis) * align;
       const finalBend =
-        lerp(baseBendVal, -0.46, carouselWeight) - rollWeight * 0.18;
+        lerp(baseBendVal, -0.46, carouselWeight) - rollWeight * 0.14;
       const finalAxis = lerp(
         lerp(baseAxisVal, 0, carouselWeight),
         Math.PI / 2,

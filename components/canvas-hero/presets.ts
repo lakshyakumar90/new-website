@@ -76,43 +76,48 @@ export function presetPose(kind: number, i: number, t: number) {
     }
 
     case 2: {
-      // AI Agents — Grids: Premotio 3-column editorial grid with hero entry, mid-scroll zoom-out
-      // showing all 3 alternating columns cleanly, and smooth zoom-in onto Web Dev for Rolls.
+      // AI Agents — Grids: Premotio 3-column editorial grid.
+      // Top inner-ring card (AI Agents, i = 4) grows straight out into the hero center,
+      // then the whole grid zooms out slightly while center & outer columns slide opposite
+      // (some up, some down), before zooming onto Web Dev (i = 1) to hand off into Rolls.
       const col = (i % 3) - 1;
       const row = Math.floor(i / 3);
-      // Smooth zoom-out bell curve in the middle of Grids so all 3 columns frame cleanly in-pane
-      const zoomOut = smoothstep(0.10, 0.34, t) * (1 - smoothstep(0.46, 0.72, t));
-      const zoom = lerp(1.0, 0.56, zoomOut);
-      // Center column glides down from row 1 (AI Agents) -> row 0 (Web Dev); side columns glide opposite
-      const colGlide = smoothstep(0.06, 0.64, t);
-      const pitchX = 0.79 * zoom;
-      const pitchY = 1.07 * zoom;
-      const h = 0.97 * zoom;
-      const rowOffset = col === 0 ? 1 - row - colGlide : 1.35 - row + colGlide * 0.92;
+      // Bell-curve zoom-out so all 3 alternating columns sit cleanly in the right pane
+      const zoomOut = smoothstep(0.10, 0.36, t) * (1 - smoothstep(0.52, 0.78, t));
+      const zoom = lerp(1.02, 0.58, zoomOut);
+      // Center column (col=0) glides UP from AI Agents (row 1) so Web Dev (row 0) drops down to center
+      // Side columns (col=-1, +1) move in the opposite direction (up/down alternating)
+      const colGlide = smoothstep(0.08, 0.68, t);
+      const pitchX = 0.78 * zoom;
+      const pitchY = 1.06 * zoom;
+      const h = 0.98 * zoom;
+      const rowOffset = col === 0 ? 1 - row - colGlide : 1.38 - row + colGlide * 1.05;
       const y = rowOffset * pitchY;
-      // Keep center column cleanly in front during handoff into Rolls
-      const z = (col === 0 ? 0.08 : -0.06) - i * 0.002;
+      // Bring AI Agents hero card forward early and Web Dev forward late for clean layering
+      const heroBoost = i === 4 ? (1 - colGlide) * 0.22 : i === 1 ? colGlide * 0.22 : 0;
+      const z = (col === 0 ? 0.08 : -0.08) + heroBoost - i * 0.002;
       return pose(col * pitchX, y, z, h);
     }
 
     case 3: {
-      // Web Dev — Rolls: crisp single-focus centered vertical drum with generous margins,
-      // bold rounded corners, and zero vertical overlap between adjacent cards.
-      const slotOffset = i - 4 + (t - 0.30) * 1.25;
-      const arcAngle = slotOffset * 1.10;
-      const vis = 1 - smoothstep(Math.PI * 0.38, Math.PI * 0.52, Math.abs(arcAngle));
-      const drumR = 1.56;
-      const isCenter = Math.abs(arcAngle) < 0.45;
-      // Push off-drum cards smoothly outward off-screen instead of shrinking in center
-      const offX = vis < 0.01 ? ((i % 2 === 0 ? -1 : 1) * 1.55) : 0;
-      const y = vis < 0.01 ? Math.sign(slotOffset || 1) * 1.65 : drumR * Math.sin(arcAngle);
-      const z = (isCenter ? 0.12 : -0.18) + 0.32 * (Math.cos(arcAngle) - 1) - i * 0.002;
+      // Web Dev — Rolls: isolated single-card hero with generous rounded sides, rotating
+      // on a shallow front-facing vertical ellipse as the user scrolls through Rolls.
+      const slotOffset = i - 4 + (t - 0.32) * 0.95;
+      const arcAngle = slotOffset * 1.35;
+      const dist = Math.abs(arcAngle);
+      // Only show the active front card cleanly; hide all other cards so Rolls stays uncluttered
+      const vis = 1 - smoothstep(0.62, 0.88, dist);
+      const ellipY = 0.92;
+      const ellipZ = 0.24;
+      const offX = vis < 0.01 ? ((i % 2 === 0 ? -1 : 1) * 1.8) : 0;
+      const y = vis < 0.01 ? Math.sign(slotOffset || 1) * 1.8 : ellipY * Math.sin(arcAngle);
+      const z = (vis > 0.5 ? 0.14 : -0.22) + ellipZ * (Math.cos(arcAngle) - 1) - i * 0.002;
       return pose(
         offX,
         y,
         z,
-        1.04 * vis,
-        quatFromRotVec([-clamp(arcAngle, -1.2, 1.2) * 0.68, 0, 0]),
+        1.02 * vis,
+        quatFromRotVec([-clamp(arcAngle, -0.85, 0.85) * 0.52, 0, 0]),
       );
     }
 
