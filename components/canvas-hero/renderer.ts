@@ -383,7 +383,7 @@ export function createHeroRenderer(
 
       const atlasScaleU = POSTER_W / ATLAS_W;
       const atlasScaleV = POSTER_H / ATLAS_H;
-      const dims: Vec2 = [CARD_ASPECT, 1];
+
 
       const bindOptUniforms = (
         loc: ReturnType<typeof getOptLocs>,
@@ -436,7 +436,7 @@ export function createHeroRenderer(
             : smootherstep(0.58, 0.74, smoothScrollP) *
               (1 - smootherstep(1.015, 1.16, smoothScrollP));
         gl.uniform4f(loc.uScrollModes, portalW, cylW, scatter, panel);
-        const transparentBg = smootherstep(3.24, 3.36, smoothScrollP);
+        const transparentBg = smootherstep(3.09, 3.21, smoothScrollP);
         gl.uniform1f(loc.uTransparentBg, useHalf ? transparentBg : 0);
       };
 
@@ -533,7 +533,7 @@ export function createHeroRenderer(
             ring.a / RING_SCALE,
             FOCAL_V - FOCAL_V / RING_SCALE,
           );
-          gl.uniform2f(cLoc.uDims, dims[0], dims[1]);
+
           gl.uniform2f(cLoc.uAtlasScale, atlasScaleU, atlasScaleV);
           gl.uniform1f(cLoc.uShade, 0.3);
           gl.uniform2f(
@@ -570,6 +570,7 @@ export function createHeroRenderer(
               (col * CELL_W + POSTER_PAD) / ATLAS_W,
               (row * CELL_H + POSTER_PAD) / ATLAS_H,
             );
+            gl.uniform2f(cLoc.uDims, p.aspect ?? CARD_ASPECT, 1);
             gl.uniform1f(cLoc.uSize, p.size);
             gl.uniform3f(cLoc.uAt, p.worldAt[0], p.worldAt[1], p.worldAt[2]);
             gl.uniform4f(cLoc.uQuat, p.q[0], p.q[1], p.q[2], p.q[3]);
@@ -651,7 +652,7 @@ export function createHeroRenderer(
   return {
     render: ({ vw, vh, dpr, smoothScrollP, drawCards }) => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      if (smoothScrollP > 3.28) {
+      if (smoothScrollP > 3.13) {
         ctx.clearRect(0, 0, vw, vh);
       } else {
         ctx.fillStyle = "#f5f5f7";
@@ -671,7 +672,7 @@ export function createHeroRenderer(
         const right = rotateByQuat(card.q, [1, 0, 0]);
         const down = rotateByQuat(card.q, [0, -1, 0]);
         const h = card.size * m;
-        const w = h * CARD_ASPECT;
+        const w = h * (card.aspect ?? CARD_ASPECT);
         ctx.save();
         ctx.transform(
           right[0],

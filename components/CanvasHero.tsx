@@ -10,7 +10,7 @@ import { createHeroRenderer } from "./canvas-hero/renderer";
 import { frameScale } from "./canvas-hero/simulation";
 import type { CanvasHeroProps, DrawCard, FrameSize, PointerState } from "./canvas-hero/types";
 
-export { CATEGORY_START, CATEGORY_STEP, TRACK_END } from "./canvas-hero/constants";
+export { SERVICE_MARKS, serviceStage, TRACK_END } from "./canvas-hero/constants";
 export type { CanvasHeroProps } from "./canvas-hero/types";
 
 const FREEZE_THRESHOLD = 0.045;
@@ -71,10 +71,10 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       prevPtr = pointer.active ? { x: rawPtr.x, y: rawPtr.y } : null;
 
       if (dt > 0) {
-        const sAlpha = 1 - Math.exp(-dt * 5.2);
+        const sAlpha = 1 - Math.exp(-dt * 7.8);
         const rawStep = (targetScrollP - smoothScrollP) * sAlpha;
         const maxStep =
-          dt * Math.max(0.36, Math.abs(targetScrollP - smoothScrollP) * 3.8);
+          dt * Math.max(0.56, Math.abs(targetScrollP - smoothScrollP) * 5.6);
         smoothScrollP += clamp(rawStep, -maxStep, maxStep);
         if (Math.abs(targetScrollP - smoothScrollP) < 1e-4) {
           smoothScrollP = targetScrollP;

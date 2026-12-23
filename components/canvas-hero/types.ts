@@ -158,6 +158,7 @@ export type FrozenCard = {
 };
 
 export type DrawCard = {
+  aspect?: number;
   picture: number;
   worldAt: Vec3;
   q: Quat;

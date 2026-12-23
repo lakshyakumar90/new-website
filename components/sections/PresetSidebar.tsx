@@ -33,7 +33,10 @@ export default function PresetSidebar({
         visibility: presetsVisible === 0 ? "hidden" : "visible",
       }}
     >
-      <div className="flex flex-col items-start">
+      <div
+        className="flex flex-col items-start"
+        style={{ transform: `translateY(${(3 - cursor) * 0.31}em)` }}
+      >
         <nav aria-label="Core services">
           <span
             aria-hidden="true"

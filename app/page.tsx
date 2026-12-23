@@ -3,8 +3,8 @@
 import type React from "react";
 import { useCallback, useRef, useState } from "react";
 import CanvasHero, {
-  CATEGORY_START,
-  CATEGORY_STEP,
+  SERVICE_MARKS,
+  serviceStage,
   TRACK_END,
 } from "@/components/CanvasHero";
 import { clamp, smootherstep } from "@/components/canvas-hero/math";
@@ -63,16 +63,21 @@ export default function Home() {
     }
   }, []);
 
-  const stage = (scrollP - CATEGORY_START) / CATEGORY_STEP;
-  const cursor = Math.min(SERVICES.length - 1, Math.max(0, stage));
+  const stage = serviceStage(scrollP);
+  const index = Math.floor(stage);
+  const cursor = clamp(
+    index + smootherstep(index === 0 ? 0.48 : 0.62, 0.92, stage - index),
+    0,
+    SERVICES.length - 1,
+  );
   const opening = 1 - smootherstep(0.015, 0.135, scrollP);
   const presetsVisible =
-    smootherstep(1.42, 1.52, scrollP) * (1 - smootherstep(2.96, 3.14, scrollP));
-  const sloganP = clamp((scrollP - 3.04) / 0.42, 0, 1);
+    smootherstep(1.42, 1.52, scrollP) * (1 - smootherstep(2.81, 2.99, scrollP));
+  const sloganP = clamp((scrollP - 2.89) / 0.42, 0, 1);
   const sloganOpacity =
-    smootherstep(3.04, 3.12, scrollP) * (1 - smootherstep(3.38, 3.46, scrollP));
+    smootherstep(2.89, 2.97, scrollP) * (1 - smootherstep(3.23, 3.31, scrollP));
   const sloganX = 72 - sloganP * 180;
-  const editor = smootherstep(3.38, TRACK_END, scrollP);
+  const editor = smootherstep(3.23, TRACK_END, scrollP);
   const exit = smootherstep(1.015, 1.16, scrollP);
   const curtainP = smootherstep(0.62, 0.74, scrollP);
 
@@ -88,7 +93,7 @@ export default function Home() {
             key={service.id}
             id={service.id}
             className="absolute"
-            style={{ top: `${600 * (CATEGORY_START + i * CATEGORY_STEP)}dvh` }}
+            style={{ top: `${600 * SERVICE_MARKS[i]}dvh` }}
           />
         ))}
         <div className="sticky top-0 h-dvh w-full overflow-hidden">
@@ -102,7 +107,7 @@ export default function Home() {
                 "--preview-inset": `${48 + 3 * smootherstep(0.18, 0.82, stage)}%`,
                 "--crop":
                   smootherstep(1.385, 1.5, scrollP) *
-                  (1 - smootherstep(2.98, 3.18, scrollP)),
+                  (1 - smootherstep(2.83, 3.03, scrollP)),
               } as React.CSSProperties
             }
           >

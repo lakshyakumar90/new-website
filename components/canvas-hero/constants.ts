@@ -1,9 +1,26 @@
 import type { PosterKind, Vec2, Vec3 } from "./types";
 
 // Scroll track & preset timeline constants
-export const TRACK_END = 3.72;
-export const CATEGORY_START = 1.5;
-export const CATEGORY_STEP = 0.23;
+export const TRACK_END = 3.57;
+// Scroll positions where each service takes over. Both anchor links and the
+// renderer use these marks, so a short transition does not shift later cues.
+export const SERVICE_MARKS = [1.5, 1.719, 1.924, 2.115, 2.332, 2.548, 2.758] as const;
+export const CATEGORY_START = SERVICE_MARKS[0];
+export const CATEGORY_STEP = 0.205;
+
+export function serviceStage(progress: number) {
+  if (progress < CATEGORY_START) return (progress - CATEGORY_START) / CATEGORY_STEP;
+  const last = SERVICE_MARKS.length - 1;
+  for (let i = 0; i < last; i++) {
+    const end = SERVICE_MARKS[i + 1];
+    if (progress < end) {
+      const start = SERVICE_MARKS[i];
+      return i + (progress - start) / (end - start);
+    }
+  }
+  return last + (progress - SERVICE_MARKS[last]) / CATEGORY_STEP;
+}
+
 export const FEED_START = 1.14;
 export const FEED_INTERVAL = 0.021;
 export const FEED_DURATION = 0.118;

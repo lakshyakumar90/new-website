@@ -27,7 +27,10 @@ export function presetPose(kind: number, i: number, t: number) {
       // SEO — Carousels: airy 3D orbital carousel. Extra ring cards (i >= 12) tuck directly
       // behind their parent carousel card so they peel smoothly out from behind into Rings.
       const isTucked = i >= 12;
-      const parentIdx = isTucked ? (i - 12) % 12 : i;
+      // Start each new sheet behind the closest lead to its radial slot.
+      const parentIdx = i >= 22
+        ? 2 + 3 * (i - 22)
+        : isTucked ? Math.round(1.4 + (i - 12) * 1.2) % 12 : i;
       const p = CATEGORY_START + t * CATEGORY_STEP;
       const join = FEED_START + FEED_DURATION + parentIdx * FEED_INTERVAL;
       const lastJoin = FEED_START + FEED_DURATION + 11 * FEED_INTERVAL;
@@ -37,9 +40,9 @@ export function presetPose(kind: number, i: number, t: number) {
       const angle =
         -1.22 +
         (SLOT_ANGLE * (p - join - easedTime)) / FEED_INTERVAL +
-        (1.6 * easedTime) / CATEGORY_STEP;
-      const tilt = quatFromRotVec([0.195, 0, 0.145]);
-      const radius = isTucked ? 0.442 : 0.475;
+        (0.58 * easedTime) / CATEGORY_STEP;
+      const tilt = quatFromRotVec([0.163, 0, 0.135]);
+      const radius = isTucked ? 0.40 : 0.433;
       const at = rotateByQuat(tilt, [
         radius * Math.sin(angle),
         isTucked ? -0.012 : 0,
@@ -47,143 +50,104 @@ export function presetPose(kind: number, i: number, t: number) {
       ]);
       return pose(
         ...at,
-        isTucked ? 0.238 : 0.255,
+        isTucked ? 0.197 : 0.219,
         mulQuat(tilt, quatFromRotVec([0, angle, 0])),
       );
     }
 
     case 1: {
-      // Local SEO — Rings: two crisp concentric counter-rotating radial rings (outer 12 + inner 10).
-      // Uses y = -r * cos(angle) with the exact same angular phase as Carousels so the horizontal
-      // 3D ring hinges smoothly 90° upright into a vertical circle — zero collapse, zero pass-through.
-      const inner = i >= 12;
-      const idx = inner ? i - 12 : i;
-      const count = inner ? 10 : 12;
-      const baseAngle = 0.165 - (idx * (Math.PI * 2)) / count;
-      const angle = inner
-        ? baseAngle - t * 1.15 - 0.12
-        : baseAngle + t * 1.05;
-      const r = inner ? 0.212 : 0.435;
-      const h = inner ? 0.150 : 0.232;
-      const z = (inner ? -0.18 : 0.08) - idx * 0.006;
+      // Interleave four extra sheets between the twelve carousel leads.
+      // Keep slots 12..21 on the inner orbit for the grid handoff.
+      const inner = i >= 12 && i < 22;
+      const idx = inner ? i - 12 : i < 12 ? i + Math.floor(i / 3) : 3 + 4 * (i - 22);
+      const base = -idx * 2 * Math.PI / (inner ? 10 : 16);
+      const angle = base + (inner ? -0.275 - t * 0.504 : 0.67 + t * 0.504);
+      const radius = inner ? 0.187 : 0.411;
       return pose(
-        r * Math.sin(angle),
-        -r * Math.cos(angle),
-        z,
-        h,
-        quatFromEulerXYZ(0.04, 0.04, angle - Math.PI + (inner ? -0.16 : 0.18)),
+        radius * Math.sin(angle),
+        -radius * Math.cos(angle),
+        (inner ? -0.18 : 0.08) - idx * 0.006,
+        inner ? 0.154 : 0.179,
+        quatFromEulerXYZ(0, 0, angle - Math.PI + (inner ? 0.32 : 0.085)),
       );
     }
 
     case 2: {
-      // AI Agents — Grids: Premotio 3-column editorial grid.
-      // 1) Top inner-ring AI Agents card (i = 4) grows straight out in front of the intact ring.
-      // 2) Whole grid zooms out smoothly (1.0 -> 0.56) while columns glide in opposite vertical
-      //    directions (center glides down from AI Agents -> Web Dev; side columns glide upward).
-      // 3) Zooms back in onto Web Dev (i = 1) while side columns slide cleanly off-screen left/right.
-      const col = (i % 3) - 1;
-      const row = Math.floor(i / 3);
-      const zoomOut = smoothstep(0.08, 0.34, t) * (1 - smoothstep(0.50, 0.78, t));
-      const zoom = lerp(1.0, 0.56, zoomOut);
-      const colGlide = smoothstep(0.08, 0.70, t);
-      const sideExit = col !== 0 ? smoothstep(0.64, 0.96, t) * 0.95 : 0;
-      const pitchX = 0.78 * zoom;
-      const pitchY = 1.06 * zoom;
-      const h = 0.96 * zoom;
-      const rowOffset = col === 0 ? 1 - row - colGlide : 1.42 - row + colGlide * 1.15;
-      const y = rowOffset * pitchY;
-      const heroBoost = i === 4 ? (1 - colGlide) * 0.28 : i === 1 ? colGlide * 0.28 : 0;
-      const z = (col === 0 ? 0.08 : -0.08) + heroBoost - i * 0.002;
-      return pose(col * (pitchX + sideExit), y, z, h);
+      // Pan one column to the right. The two outside columns cover the
+      // edges of the pane while the middle pair move in opposite directions.
+      const col = (i % 4) - 1;
+      const row = Math.floor(i / 4);
+      const glide = smoothstep(0.25, 0.79, t);
+      const zoomOut = smoothstep(0.22, 0.44, t) * (1 - smoothstep(0.49, 0.86, t));
+      const zoom = lerp(1.217, 0.93, zoomOut);
+      const stagger = col % 2 === 0 ? -glide : glide - 1;
+      const boost = i === 5 ? 1 - glide : i === 6 ? glide : 0;
+      return pose(
+        (col - glide) * 0.681 * zoom,
+        (1 - row + 0.52 * stagger) * 1.005 * zoom,
+        0.08 + 0.28 * boost - i * 0.002,
+        0.96 * zoom,
+      );
     }
 
     case 3: {
-      // Web Dev — Rolls: true Premotio front-facing curved vertical roller (00:18-00:23).
-      // Starts completely isolated on Web Dev (i = 4) with heavily rounded corners and generous
-      // margins (zero top/bottom peeking), then rolls seamlessly flush edge-to-edge into E-Commerce (i = 5).
-      const scrollRoll = smoothstep(0.24, 0.88, t);
-      const slotOffset = i - 4 - scrollRoll;
-      const arcAngle = -slotOffset * 0.86;
-      const dist = Math.abs(arcAngle);
-      // Keep non-Web-Dev cards hidden until the roll actually starts, so Web Dev sits 100% solo at 00:18-00:20
-      const rollActive = i === 4 ? 1 : smoothstep(0.02, 0.16, scrollRoll);
-      const vis = (1 - smoothstep(0.96, 1.24, dist)) * rollActive;
-      const ellipY = 1.12;
-      const ellipZ = 0.42;
-      // Non-active cards exit horizontally to their own side so they NEVER cross behind Web Dev
-      const sideSign = i % 3 === 0 ? -1 : 1;
-      const offX = vis < 0.01 ? sideSign * 1.85 : 0;
-      const y = vis < 0.01 ? (i === 5 ? -1.55 : Math.sign(arcAngle || 1) * 1.65) : ellipY * Math.sin(arcAngle);
-      const z = (dist < 0.88 ? 0.14 : -0.24) + ellipZ * (Math.cos(arcAngle) - 1) - i * 0.002;
+      // Keep the two sheets on one continuous arc, including during reverse scroll.
+      const progress = smoothstep(0.27, 0.89, t);
+      // The sheet arc spans 1.10 radians, leaving a narrow gap per turn.
+      const angle = (4 + progress - i) * 1.135;
+      // Keep the neighbouring sheet at full scale until it clears the frame.
+      const edge = smoothstep(0.67, 1.09, Math.abs(angle));
+      const height = 1.10 * (1 - smoothstep(1.09, 1.135, Math.abs(angle)));
       return pose(
-        offX,
-        y,
-        z,
-        1.06 * vis,
-        quatFromRotVec([clamp(arcAngle, -1.1, 1.1) * 0.72, 0, 0]),
+        0,
+        Math.sin(angle) + Math.sign(angle) * 0.24 * edge,
+        Math.cos(angle) - 1,
+        height,
+        quatFromRotVec([-angle, 0, 0]),
       );
     }
 
     case 4: {
-      // E-Commerce — Fields: E-Commerce (i = 0) flattens from Rolls to medium-large center (h=0.68)
-      // while 35 depth-cloud cards IMMEDIATELY peel out from behind it and fly through 3D Z-space.
+      // Distant sheets drift outward as the foreground cluster crosses the pane.
       if (i === 0) {
-        const drift = smoothstep(0.38, 0.96, t);
-        return pose(
-          lerp(0, -0.14, drift) + Math.sin(t * 2.0) * 0.02,
-          lerp(0, -0.06, drift) + Math.cos(t * 1.6) * 0.02,
-          lerp(0.26, 0.56, drift),
-          lerp(0.68, 0.36, drift) * (1 - smoothstep(0.86, 1.0, t)),
-        );
+        const drift = smoothstep(0.18, 1, t);
+        return pose(-0.16 * drift, -0.035 * drift, 0.46, lerp(0.48, 0.25, drift));
       }
-      // Start burst slightly negative so cards are already peeling out from behind E-Commerce on arrival
-      const burst = smoothstep(-0.12, 0.24, t);
-      const hashX = (((Math.sin(i * 127.1 + 31.7) * 43758.5453) % 1) + 1) % 1;
-      const hashY = (((Math.sin(i * 269.5 + 183.3) * 43758.5453) % 1) + 1) % 1;
-      // Golden-angle radial bias + hash for balanced full-pane coverage
-      const px = (hashX * 2 - 1) * 0.76 * burst;
-      const py = (hashY * 2 - 1) * 0.66 * burst;
-      const rawPhase = (i / 36 + t * 0.62) % 1;
-      const depthPhase = rawPhase < 0 ? rawPhase + 1 : rawPhase;
-      const spread = lerp(0.72, 1.24, depthPhase);
-      const depthScale = lerp(0.12, 0.54, depthPhase * depthPhase);
-      const edgeFade =
-        smoothstep(0.0, 0.12, depthPhase) * (1 - smoothstep(0.84, 1.0, depthPhase));
+      const phase = (i * 0.618034 + t * 0.52) % 1;
+      const angle = i * 1.731 + t * 0.52;
+      const radius = lerp(0.82, 0.23, phase) * (0.77 + 0.23 * Math.sin(i * 7.1));
+      const envelope = smoothstep(0, 0.1, phase) * (1 - smoothstep(0.91, 1, phase));
       return pose(
-        px * spread,
-        py * spread,
-        lerp(-1.40, 0.38, depthPhase) - i * 0.0008,
-        depthScale * edgeFade * burst,
+        radius * Math.cos(angle) + 0.09 * Math.sin(5 * t + i),
+        radius * Math.sin(angle),
+        lerp(-1.25, 0.38, phase),
+        (0.041 + 0.35 * phase ** 2.7) * envelope,
       );
     }
 
     case 5: {
       // Social Media — Reveals: nested center-outward zoom stack matching Premotio 00:41-00:48.
-      const cycle = t * 3.2;
-      const age = cycle - i + 2.3;
+      const cycle = 1.35 * smoothstep(0.2, 0.69, t) + 0.96 * smoothstep(0.74, 1, t);
+      const age = cycle - i + 2.08;
       if (age <= 0 || age >= 3.4) {
         return pose(0, 0, 0.08 * i - 0.04 * cycle, 0);
       }
       const grow = Math.pow(clamp(age / 1.35, 0, 1), 1.12);
       const retire = 1 - smoothstep(2.85, 3.4, age);
-      const h = 1.38 * grow * retire;
+      const h = 1.19 * grow * retire;
       const z = 0.09 * i - 0.04 * cycle;
       return pose(0, 0, z, h);
     }
 
     default: {
-      // PPC & Ads — Trails: sweeping diagonal-to-horizontal S-curve cascade matching Premotio 00:51-00:57.
-      const norm = (i - 5.5) / 5.5;
-      const wave = t * 2.5 - i * 0.34;
-      const x = norm * 0.46 + 0.06 * Math.sin(wave);
-      const y = -norm * 0.10 + 0.13 * Math.sin(wave * 0.85);
-      const z = 0.24 - i * 0.036;
+      // Equal time offsets let the tail follow the lead around the bend.
+      const phase = 0.09 + 2.98 * smoothstep(0.18, 0.78, t) - i * 0.39;
       return pose(
-        x,
-        y,
-        z,
-        0.55 - Math.abs(norm) * 0.05,
-        quatFromEulerXYZ(0.015, -0.035, -0.03 * Math.cos(wave)),
+        0.355 * Math.cos(phase),
+        0.43 * Math.sin(phase),
+        0.3 - i * 0.045,
+        0.375 - i * 0.003,
+        quatFromEulerXYZ(0, 0, -0.04 * Math.cos(phase)),
       );
     }
   }
