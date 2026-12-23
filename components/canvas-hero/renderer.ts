@@ -138,7 +138,7 @@ export function createHeroRenderer(
         gl.texParameterf(
           gl.TEXTURE_2D,
           aniso.TEXTURE_MAX_ANISOTROPY_EXT,
-          Math.min(8, maxAniso || 1),
+          Math.min(16, maxAniso || 1),
         );
       }
       gl.generateMipmap(gl.TEXTURE_2D);
@@ -430,12 +430,17 @@ export function createHeroRenderer(
         const scatter =
           smootherstep(0.3, 0.49, smoothScrollP) *
           (1 - smootherstep(1.07, 1.32, smoothScrollP));
+        const gridsEdgeBlur =
+          smootherstep(1.88, 1.95, smoothScrollP) *
+          (1 - smootherstep(2.07, 2.13, smoothScrollP));
         const panel =
           vw < 768
             ? 0
             : smootherstep(0.58, 0.74, smoothScrollP) *
               (1 - smootherstep(1.015, 1.16, smoothScrollP));
-        gl.uniform4f(loc.uScrollModes, portalW, cylW, scatter, panel);
+        const activeScatter = Math.max(scatter, gridsEdgeBlur * 0.72);
+        const activePanel = gridsEdgeBlur > 0.01 && vw >= 768 ? -1.0 : panel;
+        gl.uniform4f(loc.uScrollModes, portalW, cylW, activeScatter, activePanel);
         const transparentBg = smootherstep(3.09, 3.21, smoothScrollP);
         gl.uniform1f(loc.uTransparentBg, useHalf ? transparentBg : 0);
       };

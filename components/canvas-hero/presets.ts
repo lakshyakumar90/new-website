@@ -56,36 +56,36 @@ export function presetPose(kind: number, i: number, t: number) {
     }
 
     case 1: {
-      // Interleave four extra sheets between the twelve carousel leads.
-      // Keep slots 12..21 on the inner orbit for the grid handoff.
+      // Local SEO — Rings: 16 fuller outer cards + 10 inner cards matching Premotio's
+      // clean radial symmetry and crisp white center hole.
       const inner = i >= 12 && i < 22;
       const idx = inner ? i - 12 : i < 12 ? i + Math.floor(i / 3) : 3 + 4 * (i - 22);
       const base = -idx * 2 * Math.PI / (inner ? 10 : 16);
       const angle = base + (inner ? -0.275 - t * 0.504 : 0.67 + t * 0.504);
-      const radius = inner ? 0.187 : 0.411;
+      const radius = inner ? 0.202 : 0.418;
       return pose(
         radius * Math.sin(angle),
         -radius * Math.cos(angle),
         (inner ? -0.18 : 0.08) - idx * 0.006,
-        inner ? 0.154 : 0.179,
-        quatFromEulerXYZ(0, 0, angle - Math.PI + (inner ? 0.32 : 0.085)),
+        inner ? 0.164 : 0.196,
+        quatFromEulerXYZ(0, 0, angle - Math.PI + (inner ? 0.24 : 0.085)),
       );
     }
 
     case 2: {
-      // Pan one column to the right. The two outside columns cover the
-      // edges of the pane while the middle pair move in opposite directions.
+      // AI Agents — Grids: arrive tightly zoomed-in with adjacent left/right/top/bottom cards
+      // on the exact same flat Z plane (uniform white gutters), then smoothly unzoom as the
+      // columns glide in opposite directions before zooming back in onto Web Dev (i = 6).
       const col = (i % 4) - 1;
       const row = Math.floor(i / 4);
-      const glide = smoothstep(0.25, 0.79, t);
-      const zoomOut = smoothstep(0.22, 0.44, t) * (1 - smoothstep(0.49, 0.86, t));
-      const zoom = lerp(1.217, 0.93, zoomOut);
+      const glide = smoothstep(0.22, 0.82, t);
+      const zoomOut = smoothstep(0.14, 0.46, t) * (1 - smoothstep(0.58, 0.92, t));
+      const zoom = lerp(1.24, 0.84, zoomOut);
       const stagger = col % 2 === 0 ? -glide : glide - 1;
-      const boost = i === 5 ? 1 - glide : i === 6 ? glide : 0;
       return pose(
-        (col - glide) * 0.681 * zoom,
-        (1 - row + 0.52 * stagger) * 1.005 * zoom,
-        0.08 + 0.28 * boost - i * 0.002,
+        (col - glide) * 0.708 * zoom,
+        (1 - row + 0.52 * stagger) * 1.015 * zoom,
+        0.08 - i * 0.001,
         0.96 * zoom,
       );
     }

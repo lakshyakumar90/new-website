@@ -409,12 +409,16 @@ export class ScrollChoreography {
         restOrdered.push(card);
       }
     }
-    // Place AI Agents (picture 2) at inner ring index 4 (slot 16 = top crown of inner ring at end of Rings)
+    // Guarantee AI Agents (picture 2) sits at inner ring index 4 (slot 16 = top crown of inner ring)
     const aiIdx = innerOrdered.findIndex((c) => c.picture === 2);
-    if (aiIdx >= 0 && aiIdx !== 4 && innerOrdered.length > 4) {
-      const tmp = innerOrdered[4]!;
-      innerOrdered[4] = innerOrdered[aiIdx]!;
-      innerOrdered[aiIdx] = tmp;
+    if (innerOrdered.length > 4) {
+      if (aiIdx >= 0 && aiIdx !== 4) {
+        const tmp = innerOrdered[4]!;
+        innerOrdered[4] = innerOrdered[aiIdx]!;
+        innerOrdered[aiIdx] = tmp;
+      } else if (aiIdx < 0) {
+        innerOrdered[4]!.picture = 2;
+      }
     }
     [...innerOrdered, ...restOrdered].forEach((card, i) => {
       card.previewSlot = i + 12;
@@ -1054,19 +1058,29 @@ export class ScrollChoreography {
           if (kind === 5) return (c.picture - 5 + 2 + 12) % 12;
           return trailIndex;
         };
-        // Stagger directly in scroll time. Easing an already eased mix
-        // would compress most of the breakout into a couple of frames.
+        // Slow, gradual Rings -> Grids breakout:
+        // 1) AI Agents (slot 16) rises smoothly and slowly in front starting early (0.30..0.96).
+        // 2) Remaining ring cards stay intact in the circular ring while gently shrinking and
+        //    fading into the background screen (0.42..0.81).
+        // 3) Once the ring has softly faded, the zoomed-in adjacent grid cards bloom cleanly
+        //    into place beside/above/below AI Agents (0.83..0.99) without flying across the scene.
         const breakout = current === 1;
+        const ringRetire = breakout ? smootherstep(0.40, 0.81, localTime) : 0;
+        const gridArrive = breakout ? smootherstep(0.83, 0.99, localTime) : 0;
+        const inRingPhase = breakout && slot !== 16 && localTime < 0.82;
         const cardMix = breakout
           ? slot === 16
-            ? smoothstep(TRANSITION_START[1], 0.95, localTime)
-            : smoothstep(0.7, 1, localTime)
+            ? smootherstep(0.30, 0.96, localTime)
+            : inRingPhase
+              ? 0
+              : 1
           : mix;
         if (breakout && slot !== 16) {
-          // Retire the ring behind the lead before the side columns arrive.
-          const ringOpacity = 1 - smoothstep(0.62, 0.82, localTime);
-          const gridOpacity = visible(next) ? smoothstep(0.84, 1, localTime) : 0;
-          alpha *= ringOpacity + gridOpacity;
+          if (inRingPhase) {
+            alpha *= 1 - smootherstep(0.52, 0.81, localTime);
+          } else {
+            alpha *= visible(next) ? gridArrive : 0;
+          }
         }
         const a = presetPose(
           current,
@@ -1100,8 +1114,14 @@ export class ScrollChoreography {
           : visible(current)
             ? a.h
             : 0;
+        const breakoutScale =
+          breakout && slot !== 16
+            ? inRingPhase
+              ? lerp(1, 0.78, ringRetire)
+              : lerp(0.95, 1, gridArrive)
+            : 1;
         const height = lerp(
-          unit * lerp(startH, visible(next) ? b.h : 0, cardMix),
+          unit * lerp(startH, visible(next) ? b.h : 0, cardMix) * breakoutScale,
           stackH,
           stack,
         );
@@ -1140,8 +1160,10 @@ export class ScrollChoreography {
               cardMix,
             ) +
               (breakout && slot === 16
-                ? 210 * smoothstep(0.6, 0.75, localTime) * (1 - cardMix)
-                : 0),
+                ? 175 * Math.sin(cardMix * Math.PI)
+                : inRingPhase
+                  ? -115 * ringRetire
+                  : 0),
             -trailIndex * 11.2,
             stack,
           ),

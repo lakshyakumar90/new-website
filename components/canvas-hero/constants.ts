@@ -51,14 +51,14 @@ export const NEAR_RANGE: Vec2 = [0.7, 1.2];
 export const EXIT_ANGLE = (50 * Math.PI) / 180;
 export const CARD_ASPECT = 0.68;
 
-// Poster texture atlas constants (16px padded gutter prevents mipmap bleeding across cards)
-export const POSTER_PAD = 16;
-export const POSTER_W = 480;
-export const POSTER_H = 600;
-export const ATLAS_W = 2048;
-export const ATLAS_H = 2048;
-export const CELL_W = 512;
-export const CELL_H = 640;
+// Poster texture atlas constants (4K Retina 4096x4096 with 32px padded gutters for sharp rotated cards)
+export const POSTER_PAD = 32;
+export const POSTER_W = 960;
+export const POSTER_H = 1200;
+export const ATLAS_W = 4096;
+export const ATLAS_H = 4096;
+export const CELL_W = 1024;
+export const CELL_H = 1280;
 
 export const KINDS: PosterKind[] = [
   "seo",

@@ -294,7 +294,8 @@ vec4 rays(vec2 p, vec2 dir, float reach, out vec3 cover) {
     if (float(i) >= taps) break;
     float t = (float(i) + grain) / taps;
     vec4 c = tap(p + dir * reach * (t - 0.5));
-    vec3 k = mix(spectrum(t), vec3(1.0), uScrollModes.z);
+    float achromatic = uScrollModes.w < -0.5 ? 0.55 : uScrollModes.z;
+    vec3 k = mix(spectrum(t), vec3(1.0), achromatic);
     colour += c.rgb * k;
     cover += c.a * k;
     weights += k;
@@ -341,12 +342,17 @@ void main() {
   float cylFlank = smoothstep(0.14, 0.45, far0);
   float cylReach = shorter * 0.0115 * cylFlank * cylW;
 
-  // Move the focus centre with the artwork pane, leaving middle rows sharp.
-  float paneX = vUv.x / (1.0 - 0.5 * uScrollModes.w);
-  float flank = smoothstep(0.54, 1.0, abs(2.0 * paneX - 1.0));
-  float gridReach = shorter * 0.025 * flank * uScrollModes.z;
+  // Move the focus centre with the artwork pane, leaving the center card razor-sharp.
+  bool rightPaneFocus = uScrollModes.w < -0.5;
+  float paneX = rightPaneFocus
+    ? clamp((vUv.x - 0.5) * 2.0, 0.0, 1.0)
+    : vUv.x / (1.0 - 0.5 * uScrollModes.w);
+  float flankX = smoothstep(rightPaneFocus ? 0.78 : 0.54, 1.0, abs(2.0 * paneX - 1.0));
+  float flankY = rightPaneFocus ? smoothstep(0.82, 1.0, abs(2.0 * vUv.y - 1.0)) : 0.0;
+  float flank = max(flankX, flankY * 0.72);
+  float gridReach = shorter * (rightPaneFocus ? 0.019 : 0.025) * flank * uScrollModes.z;
   vec2 stretch = dir * (portalReach + cylReach);
-  stretch += vec2(paneX < 0.5 ? -1.0 : 1.0, 0.3 * (vUv.y - 0.5)) * gridReach;
+  stretch += vec2(paneX < 0.5 ? -1.0 : 1.0, (rightPaneFocus ? 0.45 : 0.3) * (vUv.y - 0.5)) * gridReach;
   if (speed > 1.0) {
     vec2 way = flow / speed;
     float drawn = min(speed * 0.030, (shorter / uPixel) * 0.035) * uPixel;

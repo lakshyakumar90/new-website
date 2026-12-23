@@ -34,7 +34,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let vw = Math.max(1, canvas.clientWidth);
     let vh = Math.max(1, canvas.clientHeight);
-    let dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
     let frame: FrameSize = { width: vw, height: vh };
     let hidden = document.hidden;
     let raf = 0;
@@ -165,7 +165,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       if (vw !== canvas.clientWidth || vh !== canvas.clientHeight) {
         choreography.reset();
       }
-      dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
       vw = Math.max(1, canvas.clientWidth);
       vh = Math.max(1, canvas.clientHeight);
       canvas.width = Math.max(1, Math.round(vw * dpr));
