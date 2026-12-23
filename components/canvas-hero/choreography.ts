@@ -776,7 +776,7 @@ export class ScrollChoreography {
       (1 - smootherstep(3 + TRANSITION_START[3], 4, stage));
     const rollWeight = smootherstep(2 + TRANSITION_START[2], 3, stage) *
       (1 - smootherstep(3 + TRANSITION_START[3], 4, stage));
-    const aspect = lerp(CARD_ASPECT, 0.76, gridsRollWeight);
+    const aspect = lerp(lerp(CARD_ASPECT, 0.76, gridsRollWeight), 0.70, rollWeight);
 
     for (const c of this.frozenCards) {
       const uGather = smoothstep(
@@ -1223,7 +1223,7 @@ export class ScrollChoreography {
       const baseAxisVal =
         c.smooth.axis + wrapHalfPi(targetAxis - c.smooth.axis) * align;
       const finalBend =
-        lerp(baseBendVal, -0.52, carouselWeight) - rollWeight * aspect * 1.36;
+        lerp(baseBendVal, -0.52, carouselWeight) - rollWeight * aspect * 1.50;
       const finalAxis = lerp(
         lerp(baseAxisVal, 0, carouselWeight),
         Math.PI / 2,
@@ -1252,7 +1252,7 @@ export class ScrollChoreography {
         carouselLens:
           lead && current === 0
             ? (0.92 * enter ** 3 * (1 - mix)) / unit
-            : (0.28 * rollWeight) / unit,
+            : (0.48 * rollWeight) / unit,
         tube: [tubeToward, c.s, c.roll, keepTube ? size : 0],
         way: [
           Math.cos(c.angle),

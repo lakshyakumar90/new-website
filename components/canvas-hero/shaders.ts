@@ -165,7 +165,11 @@ void main() {
 
   vec2 uv = vUv;
   vec3 n = normalize(vNormal);
-  if (uCorner < -0.5 && (!gl_FrontFacing || n.z <= 0.0)) discard;
+  float rollClip = 1.0;
+  if (uCorner < -0.5) {
+    if (!gl_FrontFacing || n.z <= 0.688) discard;
+    rollClip = smoothstep(0.688, 0.702, n.z);
+  }
   if (!gl_FrontFacing) {
     uv.x = 1.0 - uv.x;
     n = -n;
@@ -178,7 +182,7 @@ ${edgeCode}
   float lit = dot(n, normalize(vec3(-0.35, 0.5, 0.8)));
   float dim = 1.0 - uShade * (1.0 - smoothstep(-0.1, 0.8, lit));
 
-  float a = aa * uAlpha;
+  float a = aa * uAlpha * rollClip;
   if (a < 0.004) discard;
   ${outName} = vec4(col.rgb * rimShade * dim * a, a);
 }

@@ -100,16 +100,15 @@ export function presetPose(kind: number, i: number, t: number) {
     }
 
     case 3: {
-      // Web Dev -> E-Commerce Rolls: true full-circle 3D vertical cylinder (R = 0.72, arc = 1.36 rad).
-      // Cards keep constant full height all the way around the circle (never shrinking/popping at
-      // the top or bottom), while the fragment shader culls the back hemisphere (!gl_FrontFacing).
+      // Web Dev -> E-Commerce Rolls: 2-card portrait cylinder (only i=4 Web Dev & i=5 E-Commerce).
+      // Arc = 1.29 / 0.86 = 1.50 rad (±0.75 rad), rollStep = 1.60 rad (0.10 rad crisp gap).
+      // At rest (progress = 0), Web Dev fills the entire visible front arc solo while E-Commerce
+      // sits completely behind the bottom horizon (n.z <= 0.66) and emerges smoothly on scroll.
       const progress = smoothstep(0.18, 0.90, t);
-      const rollStep = 1.44;
-      const radius = 0.72;
+      const rollStep = 1.60;
+      const radius = 0.86;
       const angle = (4 + progress - i) * rollStep;
-      const dist = Math.abs(angle);
-      // Only emit cards on/near the visible front hemisphere; keep constant height across the entire horizon
-      const height = dist < 2.25 ? 0.98 : 0;
+      const height = i === 4 || i === 5 ? 1.29 : 0;
       return pose(
         0,
         radius * Math.sin(angle),
