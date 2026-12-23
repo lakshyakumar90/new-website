@@ -586,7 +586,7 @@ export function createHeroRenderer(
             const portrait = vw < vh * 0.86;
             gl.uniform3f(
               cLoc.uCarouselLens,
-              portrait ? 0 : vw * 0.255,
+              portrait ? 0 : vw * 0.2875,
               portrait ? -vh * 0.235 : 0,
               p.carouselLens ?? 0,
             );

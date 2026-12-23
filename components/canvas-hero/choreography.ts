@@ -1252,7 +1252,7 @@ export class ScrollChoreography {
         carouselLens:
           lead && current === 0
             ? (0.92 * enter ** 3 * (1 - mix)) / unit
-            : (0.48 * rollWeight) / unit,
+            : -0.145 * rollWeight,
         tube: [tubeToward, c.s, c.roll, keepTube ? size : 0],
         way: [
           Math.cos(c.angle),

@@ -105,7 +105,9 @@ void main() {
   // Project the tabletop around the middle of the visible artwork pane.
   float tableW = max(0.2, 1.0 - (world.z + 300.0) * uGridLens.y);
   // Project every corner about the carousel's own optical centre.
-  float carouselShift = -world.z * uCarouselLens.z;
+  float carouselShift = uCarouselLens.z < 0.0
+    ? pow(clamp((1.0 - normal.z) / 0.305, 0.0, 1.0), 3.0) * (-uCarouselLens.z)
+    : -world.z * uCarouselLens.z;
   tableW = max(0.2, tableW + carouselShift);
   float clipW = mix(camZ, ${FOCAL_V.toFixed(1)} * tableW, uFlightDepth);
   clipXY += uCarouselLens.xy * carouselShift * ${FOCAL_V.toFixed(1)} / (uViewport * 0.5);
