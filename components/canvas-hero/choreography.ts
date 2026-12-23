@@ -1095,7 +1095,7 @@ export class ScrollChoreography {
         const rollSlot = lead ? poseSlotFor(3) : -1;
         const isRollWebDev = rollSlot === 4;
         const isRollEcom = rollSlot === 5;
-        const rollsToFields = current === 3 && next === 4;
+        const rollsToFields = current === 3 && next === 4 && mix > 0;
         const fieldsBehindHero = rollsToFields && !isRollEcom;
         // During Grids -> Rolls, E-Commerce exits cleanly with side cards and mounts at stage >= 3.
         // During Rolls -> Fields, only E-Commerce smoothly unbends in front while all other cards
