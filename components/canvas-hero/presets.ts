@@ -74,35 +74,28 @@ export function presetPose(kind: number, i: number, t: number) {
 
     case 2: {
       // AI Agents — Grids: Premotio 3D editorial grid choreography.
-      // 1) Arrive tightly zoomed on AI Agents (i = 5) with uniform thin white gutters.
-      // 2) Smoothly unzoom with generous spacing as background columns (AI Agents + above/left)
-      //    recede in Z while Web Dev (i = 6) glides forward in Z and rises in front of them.
-      // 3) Zoom back in as Web Dev (i = 6) takes dead-center stage cleanly for the Rolls handoff.
+      // 1) Arrive tightly zoomed on AI Agents (i = 5) with Web Dev (i = 2) visible in the top-right.
+      // 2) Smoothly unzoom with generous spacing as background cards recede in Z while
+      //    Web Dev (i = 2) glides smoothly DOWN from top-right and forward in Z toward center.
+      // 3) Zoom back in as Web Dev (i = 2) locks dead-center (x = 0, y = 0) for the Rolls handoff.
       const col = (i % 4) - 1;
       const row = Math.floor(i / 4);
-      const pan = smoothstep(0.16, 0.86, t);
+      const pan = smoothstep(0.14, 0.86, t);
       const unzoom = smoothstep(0.10, 0.44, t) * (1 - smoothstep(0.62, 0.92, t));
       const zoom = lerp(1.24, 0.76, unzoom);
-      // Generous Premotio breathing room opens up between cards during unzoom
       const pitchX = lerp(0.708, 0.82, unzoom) * zoom;
       const pitchY = lerp(1.015, 1.12, unzoom) * zoom;
-      // Center column (col 0) drifts downward while right column (col 1) rises upward
-      const colShiftY = col % 2 === 0 ? -0.58 * pan : 0.48 * pan - 0.48;
-      // 3D depth separation during unzoom: Web Dev (i = 6) comes forward in front of
-      // receding background cards (AI Agents, PPC & Ads above, Local SEO / Data & BI behind)
-      const isWebDev = i === 6;
-      const webDevLift = smoothstep(0.22, 0.56, t) * (1 - smoothstep(0.76, 0.94, t));
+      // Right column (col = +1, Web Dev at row 0) starts at top-right (+0.68) and glides
+      // smoothly DOWN to 0 as pan -> 1; center column (col = 0) drifts gently down & back.
+      const colShiftY = col % 2 === 0 ? -0.42 * pan : lerp(-0.32, -1.0, pan);
+      const isWebDev = i === 2;
+      const webDevLift = smoothstep(0.20, 0.56, t) * (1 - smoothstep(0.76, 0.94, t));
       const z = isWebDev
-        ? 0.08 + 0.48 * webDevLift
+        ? 0.08 + 0.46 * webDevLift
         : 0.08 - 0.36 * unzoom - i * 0.002;
-      const scaleBoost = isWebDev ? 1 + 0.18 * webDevLift : 1 - 0.06 * unzoom;
-      // Web Dev leads slightly inward and upward as it comes forward in Z, overlapping
-      // the receding background cards before locking dead-center (x=0, y=0) as pan -> 1.
-      const x = (col - pan) * pitchX - (isWebDev ? 0.15 * webDevLift : 0);
-      const y = isWebDev
-        ? (1 - row + 0.48 * pan - 0.48) * pitchY * (1 - smoothstep(0.60, 0.86, t)) +
-          0.16 * webDevLift
-        : (1 - row + colShiftY) * pitchY;
+      const scaleBoost = isWebDev ? 1 + 0.16 * webDevLift : 1 - 0.06 * unzoom;
+      const x = (col - pan) * pitchX - (isWebDev ? 0.14 * webDevLift : 0);
+      const y = (1 - row + colShiftY) * pitchY;
       return pose(x, y, z, 0.96 * zoom * scaleBoost);
     }
 

@@ -1051,7 +1051,7 @@ export class ScrollChoreography {
           lead && current === 0
             ? remaining - FEED_INTERVAL * Math.tanh(remaining / FEED_INTERVAL)
             : 0;
-        const GRIDS_SLOT_BY_PICTURE = [0, 2, 5, 6, 7, 4, 1, 3, 8, 9, 10, 11];
+        const GRIDS_SLOT_BY_PICTURE = [0, 6, 5, 2, 7, 4, 1, 3, 8, 9, 10, 11];
         const poseSlotFor = (kind: number) => {
           if (kind === 2 && slot === 16) return 5; // Top inner-ring AI Agents grows straight into hero center
           if (!lead || kind === 0 || kind === 1) return slot;
@@ -1075,7 +1075,7 @@ export class ScrollChoreography {
         const gridsSlot = poseSlotFor(2);
         const gridsCol = (gridsSlot % 4) - 1;
         const gridsRow = Math.floor(gridsSlot / 4);
-        const gridsExitSide = current === 2 && next === 3 && gridsSlot !== 6;
+        const gridsExitSide = current === 2 && next === 3 && gridsSlot !== 2;
         const cardMix = breakout
           ? slot === 16
             ? smootherstep(0.30, 0.94, localTime)
@@ -1153,10 +1153,10 @@ export class ScrollChoreography {
             (1 - gridArrive)
           : 0;
         const slideOutX = gridsExitSide
-          ? (gridsCol <= 0 ? -0.78 : 0.78) * smootherstep(0.0, 0.75, mix)
+          ? (gridsCol <= 0 ? -0.78 : gridsCol >= 2 ? 0.78 : 0) * smootherstep(0.0, 0.75, mix)
           : 0;
         const slideOutY = gridsExitSide
-          ? (gridsCol === 1 ? (1 - gridsRow) * 0.78 : (1 - gridsRow) * 0.25) *
+          ? (gridsCol === 1 ? -0.78 : (1 - gridsRow) * 0.25) *
             smootherstep(0.0, 0.75, mix)
           : 0;
         worldAt[0] = lerp(
