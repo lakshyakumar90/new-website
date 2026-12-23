@@ -432,7 +432,7 @@ export function createHeroRenderer(
           (1 - smootherstep(1.07, 1.32, smoothScrollP));
         const gridsEdgeBlur =
           smootherstep(1.88, 1.95, smoothScrollP) *
-          (1 - smootherstep(2.07, 2.13, smoothScrollP));
+          (1 - smootherstep(2.30, 2.38, smoothScrollP));
         const panel =
           vw < 768
             ? 0

@@ -1001,10 +1001,9 @@ export class ScrollChoreography {
           smootherstep(0.05, 0.95, uPeel),
         ) *
         (1 - 0.12 * peelArc);
-      const gridsSharp =
-        smootherstep(1.76, 1.94, stage) * (1 - smootherstep(2.74, 2.94, stage));
-      const corner =
-        lerp(0.038, 0.046, uPeel) * (1 - gridsSharp) + rollWeight * 0.052;
+      const sharpPoster =
+        smootherstep(1.76, 1.94, stage) * (1 - smootherstep(3.82, 4.0, stage));
+      const corner = lerp(0.038, 0.046, uPeel) * (1 - sharpPoster);
       let alpha = c.isFill && uGather === 0 ? 0 : 1;
 
       const keepTube = c.tubeActive && uGather < 0.99;
@@ -1091,7 +1090,7 @@ export class ScrollChoreography {
           }
         }
         if (gridsExitSide && mix > 0) {
-          alpha *= 1 - smootherstep(0.0, 0.62, mix);
+          alpha *= 1 - smootherstep(0.45, 0.92, mix);
         }
         const a = presetPose(
           current,
@@ -1153,11 +1152,11 @@ export class ScrollChoreography {
             (1 - gridArrive)
           : 0;
         const slideOutX = gridsExitSide
-          ? (gridsCol <= 0 ? -0.78 : gridsCol >= 2 ? 0.78 : 0) * smootherstep(0.0, 0.75, mix)
+          ? (gridsCol <= 0 ? -0.58 : gridsCol >= 2 ? 0.58 : 0) * smootherstep(0.0, 0.85, mix)
           : 0;
         const slideOutY = gridsExitSide
-          ? (gridsCol === 1 ? -0.78 : (1 - gridsRow) * 0.25) *
-            smootherstep(0.0, 0.75, mix)
+          ? (gridsCol === 1 ? -0.58 : (gridsRow === 0 ? 0.22 : gridsRow === 2 ? -0.22 : 0)) *
+            smootherstep(0.0, 0.85, mix)
           : 0;
         worldAt[0] = lerp(
           worldAt[0],
@@ -1220,7 +1219,7 @@ export class ScrollChoreography {
       const baseAxisVal =
         c.smooth.axis + wrapHalfPi(targetAxis - c.smooth.axis) * align;
       const finalBend =
-        lerp(baseBendVal, -0.52, carouselWeight) - rollWeight * aspect * 1.10;
+        lerp(baseBendVal, -0.52, carouselWeight) - rollWeight * aspect * 0.78;
       const finalAxis = lerp(
         lerp(baseAxisVal, 0, carouselWeight),
         Math.PI / 2,
@@ -1249,7 +1248,7 @@ export class ScrollChoreography {
         carouselLens:
           lead && current === 0
             ? (0.92 * enter ** 3 * (1 - mix)) / unit
-            : (0.48 * rollWeight) / unit,
+            : (0.28 * rollWeight) / unit,
         tube: [tubeToward, c.s, c.roll, keepTube ? size : 0],
         way: [
           Math.cos(c.angle),

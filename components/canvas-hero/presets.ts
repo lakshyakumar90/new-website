@@ -100,17 +100,18 @@ export function presetPose(kind: number, i: number, t: number) {
     }
 
     case 3: {
-      // Keep the two sheets on one continuous arc, including during reverse scroll.
-      const progress = smoothstep(0.27, 0.89, t);
-      // The sheet arc spans 1.10 radians, leaving a narrow gap per turn.
-      const angle = (4 + progress - i) * 1.135;
-      // Keep the neighbouring sheet at full scale until it clears the frame.
-      const edge = smoothstep(0.67, 1.09, Math.abs(angle));
-      const height = 1.10 * (1 - smoothstep(1.09, 1.135, Math.abs(angle)));
+      // Web Dev -> E-Commerce Rolls: gentle vertical cylindrical drum (arc = 0.78 rad, R = 1.436)
+      // with a crisp narrow horizontal seam between consecutive cards.
+      const progress = smoothstep(0.20, 0.90, t);
+      const rollStep = 0.805;
+      const radius = 1.436;
+      const angle = (4 + progress - i) * rollStep;
+      const dist = Math.abs(angle);
+      const height = 1.12 * (1 - smoothstep(0.79, 0.82, dist));
       return pose(
         0,
-        Math.sin(angle) + Math.sign(angle) * 0.24 * edge,
-        Math.cos(angle) - 1,
+        radius * Math.sin(angle),
+        radius * (Math.cos(angle) - 1),
         height,
         quatFromRotVec([-angle, 0, 0]),
       );
