@@ -169,8 +169,9 @@ void main() {
   vec3 n = normalize(vNormal);
   float rollClip = 1.0;
   if (uCorner < -0.5) {
-    if (!gl_FrontFacing || n.z <= 0.688) discard;
-    rollClip = smoothstep(0.688, 0.702, n.z);
+    if (!gl_FrontFacing || n.z <= 0.695) discard;
+    float nfw = ${isWebGL2 || hasDerivatives ? "max(fwidth(n.z), 1e-4)" : "0.002"};
+    rollClip = smoothstep(0.695, 0.695 + 1.4 * nfw, n.z);
   }
   if (!gl_FrontFacing) {
     uv.x = 1.0 - uv.x;
