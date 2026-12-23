@@ -104,7 +104,7 @@ export function presetPose(kind: number, i: number, t: number) {
       // Arc = 1.29 / 0.86 = 1.50 rad (±0.75 rad), rollStep = 1.60 rad (0.10 rad crisp gap).
       // At rest (progress = 0), Web Dev fills the entire visible front arc solo while E-Commerce
       // sits completely behind the bottom horizon (n.z <= 0.66) and emerges smoothly on scroll.
-      const progress = smoothstep(0.18, 0.90, t);
+      const progress = smoothstep(0.10, 0.66, t);
       const rollStep = 1.60;
       const radius = 0.86;
       const angle = (4 + progress - i) * rollStep;
@@ -119,19 +119,19 @@ export function presetPose(kind: number, i: number, t: number) {
     }
 
     case 4: {
-      // Distant sheets drift outward as the foreground cluster crosses the pane.
+      // Distant sheets drift outward behind the shrinking E-Commerce hero card.
       if (i === 0) {
         const drift = smoothstep(0.18, 1, t);
-        return pose(-0.16 * drift, -0.035 * drift, 0.46, lerp(0.48, 0.25, drift));
+        return pose(-0.14 * drift, -0.03 * drift, 0.56, lerp(0.58, 0.30, drift));
       }
       const phase = (i * 0.618034 + t * 0.52) % 1;
       const angle = i * 1.731 + t * 0.52;
-      const radius = lerp(0.82, 0.23, phase) * (0.77 + 0.23 * Math.sin(i * 7.1));
+      const radius = lerp(0.82, 0.28, phase) * (0.77 + 0.23 * Math.sin(i * 7.1));
       const envelope = smoothstep(0, 0.1, phase) * (1 - smoothstep(0.91, 1, phase));
       return pose(
         radius * Math.cos(angle) + 0.09 * Math.sin(5 * t + i),
         radius * Math.sin(angle),
-        lerp(-1.25, 0.38, phase),
+        lerp(-1.25, 0.28, phase),
         (0.041 + 0.35 * phase ** 2.7) * envelope,
       );
     }

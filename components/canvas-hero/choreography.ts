@@ -1004,7 +1004,7 @@ export class ScrollChoreography {
         ) *
         (1 - 0.12 * peelArc);
       const sharpPoster =
-        smootherstep(1.76, 1.94, stage) * (1 - smootherstep(3.82, 4.0, stage));
+        smootherstep(1.76, 1.94, stage) * (1 - smootherstep(4.82, 5.0, stage));
       let corner = lerp(0.038, 0.046, uPeel) * (1 - sharpPoster);
       let cardRollWeight = 0;
       let alpha = c.isFill && uGather === 0 ? 0 : 1;
@@ -1095,14 +1095,20 @@ export class ScrollChoreography {
         const rollSlot = lead ? poseSlotFor(3) : -1;
         const isRollWebDev = rollSlot === 4;
         const isRollEcom = rollSlot === 5;
-        // During Grids -> Rolls, E-Commerce exits cleanly with the other side cards and only
-        // mounts behind the bottom cylinder horizon once Rolls starts (stage >= 3), avoiding sweep/flash.
+        const rollsToFields = current === 3 && next === 4;
+        const fieldsBehindHero = rollsToFields && !isRollEcom;
+        // During Grids -> Rolls, E-Commerce exits cleanly with side cards and mounts at stage >= 3.
+        // During Rolls -> Fields, only E-Commerce smoothly unbends in front while all other cards
+        // emerge cleanly behind it without clipping through the hero card.
         const isActiveRollCard =
           rollWeight > 0.01 &&
-          (isRollWebDev || (isRollEcom && current >= 3));
+          ((isRollWebDev && !rollsToFields) || (isRollEcom && current >= 3));
         cardRollWeight = isActiveRollCard ? rollWeight : 0;
         if (isActiveRollCard && rollWeight > 0.05) {
           corner = -1;
+        }
+        if (fieldsBehindHero && mix > 0) {
+          alpha *= smootherstep(0.06, 0.42, mix);
         }
         if (gridsExitSide && mix > 0) {
           alpha *= 1 - smootherstep(0.42, 0.88, mix);
@@ -1120,6 +1126,13 @@ export class ScrollChoreography {
           b.at = a.at;
           b.q = a.q;
           b.h = a.h;
+        }
+        // During Rolls -> Fields, tuck emerging Fields cards strictly behind E-Commerce so they fan
+        // outward from behind its edges instead of popping out from inside/in front of it.
+        if (fieldsBehindHero) {
+          a.at = [b.at[0] * 0.58, b.at[1] * 0.58, Math.min(b.at[2], 0.24) - 0.65];
+          a.q = b.q;
+          a.h = b.h * 0.68;
         }
         // A sheet entering from zero area starts at its destination. Otherwise
         // invisible grid and roller slots sweep across the foreground.
@@ -1207,7 +1220,7 @@ export class ScrollChoreography {
           worldAt[2],
           lerp(
             lerp(
-              (current === 0 || current === 3 ? unit : 320) * a.at[2] - (tuckedReveal ? 56 * (1 - cardMix) : 0),
+              (current === 0 || (current === 3 && !fieldsBehindHero) ? unit : 320) * a.at[2] - (tuckedReveal ? 56 * (1 - cardMix) : 0),
               (next === 3 ? unit : 320) * b.at[2],
               cardMix,
             ) +
@@ -1240,7 +1253,7 @@ export class ScrollChoreography {
       const baseAxisVal =
         c.smooth.axis + wrapHalfPi(targetAxis - c.smooth.axis) * align;
       const finalBend =
-        lerp(baseBendVal, -0.52, carouselWeight) - cardRollWeight * aspect * 1.50;
+        lerp(baseBendVal, -0.52, carouselWeight) - Math.pow(cardRollWeight, 0.45) * aspect * 1.50;
       const finalAxis = lerp(
         lerp(baseAxisVal, 0, carouselWeight),
         Math.PI / 2,
