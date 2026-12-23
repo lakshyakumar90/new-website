@@ -137,7 +137,7 @@ export function buildCardFragShader(isWebGL2: boolean, hasDerivatives: boolean):
   vec2 pBox = (abs(vUv - 0.5) - 0.5) * extent + cornerR;
   float sdf = length(max(pBox, 0.0)) + min(max(pBox.x, pBox.y), 0.0) - cornerR;
   float fw = max(fwidth(sdf), 1e-4);
-  float aa = 1.0 - smoothstep(-fw, fw, sdf);
+  float aa = 1.0 - smoothstep(-2.0 * fw, 0.0, sdf);
   float rimShade = 1.0 - 0.045 * smoothstep(-1.4 * fw, 0.0, sdf);
 `
       : `
