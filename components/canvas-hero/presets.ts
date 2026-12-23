@@ -80,21 +80,21 @@ export function presetPose(kind: number, i: number, t: number) {
       // 3) Zoom back in as Web Dev (i = 2) locks dead-center (x = 0, y = 0) for the Rolls handoff.
       const col = (i % 4) - 1;
       const row = Math.floor(i / 4);
-      const pan = smoothstep(0.14, 0.86, t);
-      const unzoom = smoothstep(0.10, 0.44, t) * (1 - smoothstep(0.62, 0.92, t));
+      const pan = smoothstep(0.14, 0.74, t);
+      const unzoom = smoothstep(0.10, 0.44, t) * (1 - smoothstep(0.66, 0.94, t));
       const zoom = lerp(1.24, 0.76, unzoom);
       const pitchX = lerp(0.708, 0.82, unzoom) * zoom;
       const pitchY = lerp(1.015, 1.12, unzoom) * zoom;
-      // Right column (col = +1, Web Dev at row 0) starts at top-right (+0.68) and glides
-      // smoothly DOWN to 0 as pan -> 1; center column (col = 0) drifts gently down & back.
+      // Right column (col = +1, Web Dev at row 0) glides monotonically from top-right (+0.68)
+      // directly to dead-center (0, 0) by t = 0.74, then zooms cleanly in place to fit.
       const colShiftY = col % 2 === 0 ? -0.42 * pan : lerp(-0.32, -1.0, pan);
       const isWebDev = i === 2;
-      const webDevLift = smoothstep(0.20, 0.56, t) * (1 - smoothstep(0.76, 0.94, t));
+      const webDevLift = smoothstep(0.18, 0.48, t) * (1 - smoothstep(0.68, 0.92, t));
       const z = isWebDev
-        ? 0.08 + 0.46 * webDevLift
+        ? 0.08 + 0.38 * webDevLift
         : 0.08 - 0.36 * unzoom - i * 0.002;
-      const scaleBoost = isWebDev ? 1 + 0.16 * webDevLift : 1 - 0.06 * unzoom;
-      const x = (col - pan) * pitchX - (isWebDev ? 0.14 * webDevLift : 0);
+      const scaleBoost = isWebDev ? 1 + 0.12 * webDevLift : 1 - 0.06 * unzoom;
+      const x = (col - pan) * pitchX;
       const y = (1 - row + colShiftY) * pitchY;
       return pose(x, y, z, 0.96 * zoom * scaleBoost);
     }
