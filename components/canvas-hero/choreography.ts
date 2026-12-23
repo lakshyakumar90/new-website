@@ -103,7 +103,7 @@ export function ringRotation(p: number) {
 }
 
 // Fraction of each service interval at which its outgoing transition begins.
-const TRANSITION_START = [0.65, 0.59, 0.69, 0.66, 0.68, 0.72] as const;
+const TRANSITION_START = [0.65, 0.59, 0.78, 0.66, 0.68, 0.72] as const;
 
 export class ScrollChoreography {
   public frozenCards: FrozenCard[] | null = null;
@@ -1001,7 +1001,10 @@ export class ScrollChoreography {
           smootherstep(0.05, 0.95, uPeel),
         ) *
         (1 - 0.12 * peelArc);
-      const corner = lerp(0.038, 0.046, uPeel) + rollWeight * 0.017;
+      const gridsSharp =
+        smootherstep(1.76, 1.94, stage) * (1 - smootherstep(2.74, 2.94, stage));
+      const corner =
+        lerp(0.038, 0.046, uPeel) * (1 - gridsSharp) + rollWeight * 0.052;
       let alpha = c.isFill && uGather === 0 ? 0 : 1;
 
       const keepTube = c.tubeActive && uGather < 0.99;
@@ -1059,28 +1062,36 @@ export class ScrollChoreography {
           return trailIndex;
         };
         // Slow, gradual Rings -> Grids breakout:
-        // 1) AI Agents (slot 16) rises smoothly and slowly in front starting early (0.30..0.96).
+        // 1) AI Agents (slot 16) rises smoothly and slowly in front (0.30..0.94).
         // 2) Remaining ring cards stay intact in the circular ring while gently shrinking and
-        //    fading into the background screen (0.42..0.81).
-        // 3) Once the ring has softly faded, the zoomed-in adjacent grid cards bloom cleanly
-        //    into place beside/above/below AI Agents (0.83..0.99) without flying across the scene.
+        //    fading into the background screen (0.38..0.73).
+        // 3) Surrounding grid cards glide smoothly in from all 4 edges (left, right, top, bottom)
+        //    over 0.74..1.00 to frame AI Agents cleanly.
         const breakout = current === 1;
-        const ringRetire = breakout ? smootherstep(0.40, 0.81, localTime) : 0;
-        const gridArrive = breakout ? smootherstep(0.83, 0.99, localTime) : 0;
-        const inRingPhase = breakout && slot !== 16 && localTime < 0.82;
+        const ringRetire = breakout ? smootherstep(0.34, 0.67, localTime) : 0;
+        const gridArrive = breakout ? smootherstep(0.68, 1.0, localTime) : 0;
+        const inRingPhase = breakout && slot !== 16 && localTime < 0.68;
+        const inGridSlideIn = breakout && slot !== 16 && localTime >= 0.68 && visible(next);
+        const gridsSlot = poseSlotFor(2);
+        const gridsCol = (gridsSlot % 4) - 1;
+        const gridsRow = Math.floor(gridsSlot / 4);
+        const gridsExitSide = current === 2 && next === 3 && gridsSlot !== 6;
         const cardMix = breakout
           ? slot === 16
-            ? smootherstep(0.30, 0.96, localTime)
+            ? smootherstep(0.30, 0.94, localTime)
             : inRingPhase
               ? 0
               : 1
           : mix;
         if (breakout && slot !== 16) {
           if (inRingPhase) {
-            alpha *= 1 - smootherstep(0.52, 0.81, localTime);
+            alpha *= 1 - smootherstep(0.42, 0.67, localTime);
           } else {
-            alpha *= visible(next) ? gridArrive : 0;
+            alpha *= visible(next) ? smootherstep(0.68, 0.78, localTime) : 0;
           }
+        }
+        if (gridsExitSide && mix > 0) {
+          alpha *= 1 - smootherstep(0.0, 0.62, mix);
         }
         const a = presetPose(
           current,
@@ -1118,7 +1129,7 @@ export class ScrollChoreography {
           breakout && slot !== 16
             ? inRingPhase
               ? lerp(1, 0.78, ringRetire)
-              : lerp(0.95, 1, gridArrive)
+              : 1
             : 1;
         const height = lerp(
           unit * lerp(startH, visible(next) ? b.h : 0, cardMix) * breakoutScale,
@@ -1133,9 +1144,30 @@ export class ScrollChoreography {
         const px = lerp(portrait ? 0 : vw * 0.255, editorTargetX * editor, stack);
         const py = lerp(portrait ? -vh * 0.235 : 0, editorTargetY * editor, stack);
         const fanScale = lerp(1, 0.56, editor);
+        // Slide-in offset from all 4 outer edges during breakout arrival, and slide-out on Rolls handoff
+        const slideInX = inGridSlideIn
+          ? (gridsCol < 0 ? -0.22 : gridsCol > 0 ? 0.22 : 0) * (1 - gridArrive)
+          : 0;
+        const slideInY = inGridSlideIn
+          ? (gridsCol === 0 ? (gridsRow === 0 ? 0.22 : gridsRow === 2 ? -0.22 : 0) : (1 - gridsRow) * 0.10) *
+            (1 - gridArrive)
+          : 0;
+        const slideOutX = gridsExitSide
+          ? (gridsCol <= 0 ? -0.78 : 0.78) * smootherstep(0.0, 0.75, mix)
+          : 0;
+        const slideOutY = gridsExitSide
+          ? (gridsCol === 1 ? (1 - gridsRow) * 0.78 : (1 - gridsRow) * 0.25) *
+            smootherstep(0.0, 0.75, mix)
+          : 0;
         worldAt[0] = lerp(
           worldAt[0],
-          px + unit * lerp(lerp(a.at[0], b.at[0], cardMix), -fan * 0.038 * fanScale, stack),
+          px +
+            unit *
+              lerp(
+                lerp(a.at[0], b.at[0], cardMix) + slideInX + slideOutX,
+                -fan * 0.038 * fanScale,
+                stack,
+              ),
           enter,
         );
         worldAt[1] =
@@ -1144,7 +1176,7 @@ export class ScrollChoreography {
             py +
               unit *
                 lerp(
-                  lerp(a.at[1], b.at[1], cardMix),
+                  lerp(a.at[1], b.at[1], cardMix) + slideInY + slideOutY,
                   -Math.abs(fan) * 0.014 * fanScale,
                   stack,
                 ),
