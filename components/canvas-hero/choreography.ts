@@ -1005,9 +1005,8 @@ export class ScrollChoreography {
         (1 - 0.12 * peelArc);
       const sharpPoster =
         smootherstep(1.76, 1.94, stage) * (1 - smootherstep(3.82, 4.0, stage));
-      // Negative corner signals front-hemisphere-only culling in the card shader during Rolls
-      const corner =
-        rollWeight > 0.35 ? -1 : lerp(0.038, 0.046, uPeel) * (1 - sharpPoster);
+      let corner = lerp(0.038, 0.046, uPeel) * (1 - sharpPoster);
+      let cardRollWeight = 0;
       let alpha = c.isFill && uGather === 0 ? 0 : 1;
 
       const keepTube = c.tubeActive && uGather < 0.99;
@@ -1093,8 +1092,20 @@ export class ScrollChoreography {
             alpha *= visible(next) ? smootherstep(0.68, 0.78, localTime) : 0;
           }
         }
+        const rollSlot = lead ? poseSlotFor(3) : -1;
+        const isRollWebDev = rollSlot === 4;
+        const isRollEcom = rollSlot === 5;
+        // During Grids -> Rolls, E-Commerce exits cleanly with the other side cards and only
+        // mounts behind the bottom cylinder horizon once Rolls starts (stage >= 3), avoiding sweep/flash.
+        const isActiveRollCard =
+          rollWeight > 0.01 &&
+          (isRollWebDev || (isRollEcom && current >= 3));
+        cardRollWeight = isActiveRollCard ? rollWeight : 0;
+        if (isActiveRollCard && rollWeight > 0.05) {
+          corner = -1;
+        }
         if (gridsExitSide && mix > 0) {
-          alpha *= 1 - smootherstep(0.45, 0.92, mix);
+          alpha *= 1 - smootherstep(0.42, 0.88, mix);
         }
         const a = presetPose(
           current,
@@ -1104,6 +1115,12 @@ export class ScrollChoreography {
             : poseTime,
         );
         const b = presetPose(next, poseSlotFor(next), next === 1 ? stage - next : 0);
+        // Keep E-Commerce exiting cleanly to the right during Grids -> Rolls instead of sweeping across Web Dev
+        if (current === 2 && next === 3 && isRollEcom) {
+          b.at = a.at;
+          b.q = a.q;
+          b.h = a.h;
+        }
         // A sheet entering from zero area starts at its destination. Otherwise
         // invisible grid and roller slots sweep across the foreground.
         if (!a.h && current !== 5) a.at = b.at;
@@ -1223,11 +1240,11 @@ export class ScrollChoreography {
       const baseAxisVal =
         c.smooth.axis + wrapHalfPi(targetAxis - c.smooth.axis) * align;
       const finalBend =
-        lerp(baseBendVal, -0.52, carouselWeight) - rollWeight * aspect * 1.50;
+        lerp(baseBendVal, -0.52, carouselWeight) - cardRollWeight * aspect * 1.50;
       const finalAxis = lerp(
         lerp(baseAxisVal, 0, carouselWeight),
         Math.PI / 2,
-        rollWeight,
+        cardRollWeight,
       );
       const finalFlutter =
         lerp(c.smooth.flutter, clampedFlutter, align) * (1 - carouselWeight);
@@ -1252,7 +1269,7 @@ export class ScrollChoreography {
         carouselLens:
           lead && current === 0
             ? (0.92 * enter ** 3 * (1 - mix)) / unit
-            : -0.145 * rollWeight,
+            : -0.145 * cardRollWeight,
         tube: [tubeToward, c.s, c.roll, keepTube ? size : 0],
         way: [
           Math.cos(c.angle),
@@ -1265,23 +1282,31 @@ export class ScrollChoreography {
       if (stage > 3 + TRANSITION_START[3] && stage < 5 && slot < 36) {
         const source = out[out.length - 1];
         const field = current === 3 ? mix : 1 - mix;
-        // Stratify the far layer across the pane. Different drift rates
-        // keep the small sheets from tracing a circular outline.
-        const seed = slot + 1;
-        const x = ((slot % 6) + 0.5 + 0.32 * Math.sin(seed * 13 + stage)) / 6;
-        const y = (Math.floor(slot / 6) + 0.5 + 0.41 * Math.cos(seed * 7.7 + stage * 2)) / 6;
-        out.push({
-          ...source,
-          sheetId: 1000 + slot,
-          worldAt: [
-            (portrait ? 0 : vw * 0.255) + (x - 0.5) * vw * (portrait ? 0.94 : 0.48),
-            (portrait ? -vh * 0.235 : 0) + (y - 0.5) * vh * (portrait ? 0.48 : 1.02),
-            -530,
-          ],
-          size: unit * (0.032 + (slot % 4) * 0.012) * field,
-          depth: -530 - 2 * FOCAL_V,
-          alpha: (0.22 + 0.07 * (slot % 5)) * field,
-        });
+        if (field > 0.02) {
+          // Stratify the far layer across the pane. Different drift rates
+          // keep the small sheets from tracing a circular outline.
+          const seed = slot + 1;
+          const x = ((slot % 6) + 0.5 + 0.32 * Math.sin(seed * 13 + stage)) / 6;
+          const y = (Math.floor(slot / 6) + 0.5 + 0.41 * Math.cos(seed * 7.7 + stage * 2)) / 6;
+          out.push({
+            ...source,
+            sheetId: 1000 + slot,
+            q: [0, 0, 0, 1],
+            bend: 0,
+            axis: 0,
+            flutter: 0,
+            corner: 0.04,
+            carouselLens: 0,
+            worldAt: [
+              (portrait ? 0 : vw * 0.2875) + (x - 0.5) * vw * (portrait ? 0.94 : 0.42),
+              (portrait ? -vh * 0.235 : 0) + (y - 0.5) * vh * (portrait ? 0.48 : 1.02),
+              -530,
+            ],
+            size: unit * (0.032 + (slot % 4) * 0.012) * field,
+            depth: -530 - 2 * FOCAL_V,
+            alpha: (0.22 + 0.07 * (slot % 5)) * field,
+          });
+        }
       }
 
       if (movingRows && trailingEdges.get(c.gridRow) === c.gridCol) {
