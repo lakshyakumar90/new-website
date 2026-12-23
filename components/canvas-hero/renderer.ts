@@ -88,7 +88,7 @@ export function createHeroRenderer(
     const wakeProg = createProgram(gl, FULLSCREEN_VERT, WAKE_FRAG_SHADER);
 
     if (cardProg && halfOptProg && fullOptProg) {
-      const plane = buildSubdividedPlane(28);
+      const plane = buildSubdividedPlane(48);
       const posBuf = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
       gl.bufferData(gl.ARRAY_BUFFER, plane.verts, gl.STATIC_DRAW);
@@ -138,7 +138,7 @@ export function createHeroRenderer(
         gl.texParameterf(
           gl.TEXTURE_2D,
           aniso.TEXTURE_MAX_ANISOTROPY_EXT,
-          Math.min(8, maxAniso || 1),
+          Math.min(16, maxAniso || 1),
         );
       }
       gl.generateMipmap(gl.TEXTURE_2D);
@@ -160,6 +160,12 @@ export function createHeroRenderer(
       let sheetsFbo: WebGLFramebuffer | null = null;
       let sheetsTex: WebGLTexture | null = null;
       let sheetsDepth: WebGLRenderbuffer | null = null;
+      let msaaFbo: WebGLFramebuffer | null = null;
+      let msaaColorRb: WebGLRenderbuffer | null = null;
+      let msaaDepthRb: WebGLRenderbuffer | null = null;
+      const msaaSamples = isWebGL2
+        ? Math.min(4, (gl.getParameter((gl as WebGL2RenderingContext).MAX_SAMPLES) as number) || 0)
+        : 0;
       let sheetsW = 0;
       let sheetsH = 0;
 
@@ -205,27 +211,56 @@ export function createHeroRenderer(
           if (sheetsTex) gl.deleteTexture(sheetsTex);
           if (sheetsDepth) gl.deleteRenderbuffer(sheetsDepth);
           if (sheetsFbo) gl.deleteFramebuffer(sheetsFbo);
+          if (msaaColorRb) gl.deleteRenderbuffer(msaaColorRb);
+          if (msaaDepthRb) gl.deleteRenderbuffer(msaaDepthRb);
+          if (msaaFbo) gl.deleteFramebuffer(msaaFbo);
+          if (msaaColorRb) gl.deleteRenderbuffer(msaaColorRb);
+          if (msaaDepthRb) gl.deleteRenderbuffer(msaaDepthRb);
+          if (msaaFbo) gl.deleteFramebuffer(msaaFbo);
+          msaaColorRb = null;
+          msaaDepthRb = null;
+          msaaFbo = null;
           sheetsW = w;
           sheetsH = h;
           const res = createColorFbo(w, h);
           sheetsFbo = res.fbo;
           sheetsTex = res.tex;
-          const depthRb = gl.createRenderbuffer()!;
-          gl.bindRenderbuffer(gl.RENDERBUFFER, depthRb);
-          const depthFormat = isWebGL2
-            ? (gl as WebGL2RenderingContext).DEPTH_COMPONENT24
-            : gl.DEPTH_COMPONENT16;
-          gl.renderbufferStorage(gl.RENDERBUFFER, depthFormat, w, h);
-          gl.bindFramebuffer(gl.FRAMEBUFFER, sheetsFbo);
-          gl.framebufferRenderbuffer(
-            gl.FRAMEBUFFER,
-            gl.DEPTH_ATTACHMENT,
-            gl.RENDERBUFFER,
-            depthRb,
-          );
-          gl.bindRenderbuffer(gl.RENDERBUFFER, null);
-          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-          sheetsDepth = depthRb;
+          if (isWebGL2 && msaaSamples > 1) {
+            const gl2 = gl as WebGL2RenderingContext;
+            const cRb = gl2.createRenderbuffer()!;
+            gl2.bindRenderbuffer(gl2.RENDERBUFFER, cRb);
+            gl2.renderbufferStorageMultisample(gl2.RENDERBUFFER, msaaSamples, gl2.RGBA8, w, h);
+            const dRb = gl2.createRenderbuffer()!;
+            gl2.bindRenderbuffer(gl2.RENDERBUFFER, dRb);
+            gl2.renderbufferStorageMultisample(gl2.RENDERBUFFER, msaaSamples, gl2.DEPTH_COMPONENT24, w, h);
+            const mFbo = gl2.createFramebuffer()!;
+            gl2.bindFramebuffer(gl2.FRAMEBUFFER, mFbo);
+            gl2.framebufferRenderbuffer(gl2.FRAMEBUFFER, gl2.COLOR_ATTACHMENT0, gl2.RENDERBUFFER, cRb);
+            gl2.framebufferRenderbuffer(gl2.FRAMEBUFFER, gl2.DEPTH_ATTACHMENT, gl2.RENDERBUFFER, dRb);
+            gl2.bindRenderbuffer(gl2.RENDERBUFFER, null);
+            gl2.bindFramebuffer(gl2.FRAMEBUFFER, null);
+            msaaColorRb = cRb;
+            msaaDepthRb = dRb;
+            msaaFbo = mFbo;
+            sheetsDepth = null;
+          } else {
+            const depthRb = gl.createRenderbuffer()!;
+            gl.bindRenderbuffer(gl.RENDERBUFFER, depthRb);
+            const depthFormat = isWebGL2
+              ? (gl as WebGL2RenderingContext).DEPTH_COMPONENT24
+              : gl.DEPTH_COMPONENT16;
+            gl.renderbufferStorage(gl.RENDERBUFFER, depthFormat, w, h);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, sheetsFbo);
+            gl.framebufferRenderbuffer(
+              gl.FRAMEBUFFER,
+              gl.DEPTH_ATTACHMENT,
+              gl.RENDERBUFFER,
+              depthRb,
+            );
+            gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            sheetsDepth = depthRb;
+          }
         }
         const hw = Math.max(1, Math.ceil(w / 2));
         const hh = Math.max(1, Math.ceil(h / 2));
@@ -430,12 +465,17 @@ export function createHeroRenderer(
         const scatter =
           smootherstep(0.3, 0.49, smoothScrollP) *
           (1 - smootherstep(1.07, 1.32, smoothScrollP));
+        const gridsEdgeBlur =
+          smootherstep(1.88, 1.95, smoothScrollP) *
+          (1 - smootherstep(2.30, 2.38, smoothScrollP));
         const panel =
           vw < 768
             ? 0
             : smootherstep(0.58, 0.74, smoothScrollP) *
               (1 - smootherstep(1.015, 1.16, smoothScrollP));
-        gl.uniform4f(loc.uScrollModes, portalW, cylW, scatter, panel);
+        const activeScatter = Math.max(scatter, gridsEdgeBlur * 0.72);
+        const activePanel = gridsEdgeBlur > 0.01 && vw >= 768 ? -1.0 : panel;
+        gl.uniform4f(loc.uScrollModes, portalW, cylW, activeScatter, activePanel);
         const transparentBg = smootherstep(3.09, 3.21, smoothScrollP);
         gl.uniform1f(loc.uTransparentBg, useHalf ? transparentBg : 0);
       };
@@ -499,7 +539,7 @@ export function createHeroRenderer(
           }
 
           // Pass 1: 3D subdivided wavy cards into RGBA + Depth FBO
-          gl.bindFramebuffer(gl.FRAMEBUFFER, sheetsFbo);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, msaaFbo ?? sheetsFbo);
           gl.viewport(0, 0, cw, ch);
           gl.clearColor(0, 0, 0, 0);
           gl.clearDepth(1.0);
@@ -581,7 +621,7 @@ export function createHeroRenderer(
             const portrait = vw < vh * 0.86;
             gl.uniform3f(
               cLoc.uCarouselLens,
-              portrait ? 0 : vw * 0.255,
+              portrait ? 0 : vw * 0.2875,
               portrait ? -vh * 0.235 : 0,
               p.carouselLens ?? 0,
             );
@@ -597,6 +637,15 @@ export function createHeroRenderer(
           }
           gl.depthRange(0, 1);
           gl.disable(gl.DEPTH_TEST);
+
+          if (isWebGL2 && msaaFbo && sheetsFbo) {
+            const gl2 = gl as WebGL2RenderingContext;
+            gl2.bindFramebuffer(gl2.READ_FRAMEBUFFER, msaaFbo);
+            gl2.bindFramebuffer(gl2.DRAW_FRAMEBUFFER, sheetsFbo);
+            gl2.blitFramebuffer(0, 0, cw, ch, 0, 0, cw, ch, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+            gl2.bindFramebuffer(gl2.READ_FRAMEBUFFER, null);
+            gl2.bindFramebuffer(gl2.DRAW_FRAMEBUFFER, null);
+          }
 
           // Pass 2a: Half-res prismatic ray pass
           gl.bindFramebuffer(gl.FRAMEBUFFER, halfFbo);

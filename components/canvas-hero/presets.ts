@@ -56,52 +56,63 @@ export function presetPose(kind: number, i: number, t: number) {
     }
 
     case 1: {
-      // Interleave four extra sheets between the twelve carousel leads.
-      // Keep slots 12..21 on the inner orbit for the grid handoff.
+      // Local SEO — Rings: 16 fuller outer cards + 10 inner cards matching Premotio's
+      // clean radial symmetry and crisp white center hole.
       const inner = i >= 12 && i < 22;
       const idx = inner ? i - 12 : i < 12 ? i + Math.floor(i / 3) : 3 + 4 * (i - 22);
       const base = -idx * 2 * Math.PI / (inner ? 10 : 16);
       const angle = base + (inner ? -0.275 - t * 0.504 : 0.67 + t * 0.504);
-      const radius = inner ? 0.187 : 0.411;
+      const radius = inner ? 0.202 : 0.418;
       return pose(
         radius * Math.sin(angle),
         -radius * Math.cos(angle),
         (inner ? -0.18 : 0.08) - idx * 0.006,
-        inner ? 0.154 : 0.179,
-        quatFromEulerXYZ(0, 0, angle - Math.PI + (inner ? 0.32 : 0.085)),
+        inner ? 0.164 : 0.196,
+        quatFromEulerXYZ(0, 0, angle - Math.PI + (inner ? 0.24 : 0.085)),
       );
     }
 
     case 2: {
-      // Pan one column to the right. The two outside columns cover the
-      // edges of the pane while the middle pair move in opposite directions.
+      // AI Agents — Grids: Premotio 3D editorial grid choreography.
+      // 1) Arrive tightly zoomed on AI Agents (i = 5) with Web Dev (i = 2) visible in the top-right.
+      // 2) Smoothly unzoom with generous spacing as background cards recede in Z while
+      //    Web Dev (i = 2) glides smoothly DOWN from top-right and forward in Z toward center.
+      // 3) Zoom back in as Web Dev (i = 2) locks dead-center (x = 0, y = 0) for the Rolls handoff.
       const col = (i % 4) - 1;
       const row = Math.floor(i / 4);
-      const glide = smoothstep(0.25, 0.79, t);
-      const zoomOut = smoothstep(0.22, 0.44, t) * (1 - smoothstep(0.49, 0.86, t));
-      const zoom = lerp(1.217, 0.93, zoomOut);
-      const stagger = col % 2 === 0 ? -glide : glide - 1;
-      const boost = i === 5 ? 1 - glide : i === 6 ? glide : 0;
-      return pose(
-        (col - glide) * 0.681 * zoom,
-        (1 - row + 0.52 * stagger) * 1.005 * zoom,
-        0.08 + 0.28 * boost - i * 0.002,
-        0.96 * zoom,
-      );
+      const pan = smoothstep(0.14, 0.74, t);
+      const unzoom = smoothstep(0.10, 0.44, t) * (1 - smoothstep(0.66, 0.94, t));
+      const zoom = lerp(1.14, 0.72, unzoom);
+      const pitchX = lerp(0.785, 0.88, unzoom) * zoom;
+      const pitchY = lerp(1.018, 1.12, unzoom) * zoom;
+      // Right column (col = +1, Web Dev at row 0) glides monotonically from top-right (+0.68)
+      // directly to dead-center (0, 0) by t = 0.74, then zooms cleanly in place to fit.
+      const colShiftY = col % 2 === 0 ? -0.42 * pan : lerp(-0.32, -1.0, pan);
+      const isWebDev = i === 2;
+      const webDevLift = smoothstep(0.18, 0.48, t) * (1 - smoothstep(0.68, 0.92, t));
+      const z = isWebDev
+        ? 0.08 + 0.38 * webDevLift
+        : 0.08 - 0.36 * unzoom - i * 0.002;
+      const scaleBoost = isWebDev ? 1 + 0.12 * webDevLift : 1 - 0.06 * unzoom;
+      const x = (col - pan) * pitchX;
+      const y = (1 - row + colShiftY) * pitchY;
+      return pose(x, y, z, 0.96 * zoom * scaleBoost);
     }
 
     case 3: {
-      // Keep the two sheets on one continuous arc, including during reverse scroll.
-      const progress = smoothstep(0.27, 0.89, t);
-      // The sheet arc spans 1.10 radians, leaving a narrow gap per turn.
-      const angle = (4 + progress - i) * 1.135;
-      // Keep the neighbouring sheet at full scale until it clears the frame.
-      const edge = smoothstep(0.67, 1.09, Math.abs(angle));
-      const height = 1.10 * (1 - smoothstep(1.09, 1.135, Math.abs(angle)));
+      // Web Dev -> E-Commerce Rolls: 2-card portrait cylinder (only i=4 Web Dev & i=5 E-Commerce).
+      // Arc = 1.29 / 0.86 = 1.50 rad (±0.75 rad), rollStep = 1.60 rad (0.10 rad crisp gap).
+      // At rest (progress = 0), Web Dev fills the entire visible front arc solo while E-Commerce
+      // sits completely behind the bottom horizon (n.z <= 0.66) and emerges smoothly on scroll.
+      const progress = smoothstep(0.18, 0.90, t);
+      const rollStep = 1.60;
+      const radius = 0.86;
+      const angle = (4 + progress - i) * rollStep;
+      const height = i === 4 || i === 5 ? 1.29 : 0;
       return pose(
         0,
-        Math.sin(angle) + Math.sign(angle) * 0.24 * edge,
-        Math.cos(angle) - 1,
+        radius * Math.sin(angle),
+        radius * (Math.cos(angle) - 1),
         height,
         quatFromRotVec([-angle, 0, 0]),
       );

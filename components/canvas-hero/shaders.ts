@@ -105,7 +105,9 @@ void main() {
   // Project the tabletop around the middle of the visible artwork pane.
   float tableW = max(0.2, 1.0 - (world.z + 300.0) * uGridLens.y);
   // Project every corner about the carousel's own optical centre.
-  float carouselShift = -world.z * uCarouselLens.z;
+  float carouselShift = uCarouselLens.z < 0.0
+    ? pow(clamp((1.0 - normal.z) / 0.305, 0.0, 1.0), 3.0) * (-uCarouselLens.z)
+    : -world.z * uCarouselLens.z;
   tableW = max(0.2, tableW + carouselShift);
   float clipW = mix(camZ, ${FOCAL_V.toFixed(1)} * tableW, uFlightDepth);
   clipXY += uCarouselLens.xy * carouselShift * ${FOCAL_V.toFixed(1)} / (uViewport * 0.5);
@@ -130,17 +132,19 @@ export function buildCardFragShader(isWebGL2: boolean, hasDerivatives: boolean):
   const edgeCode =
     isWebGL2 || hasDerivatives
       ? `
+  float cornerR = max(uCorner, 0.0);
   vec2 extent = vec2(1.0, 1.0 / ${CARD_ASPECT.toFixed(3)});
-  vec2 pBox = (abs(vUv - 0.5) - 0.5) * extent + uCorner;
-  float sdf = length(max(pBox, 0.0)) + min(max(pBox.x, pBox.y), 0.0) - uCorner;
+  vec2 pBox = (abs(vUv - 0.5) - 0.5) * extent + cornerR;
+  float sdf = length(max(pBox, 0.0)) + min(max(pBox.x, pBox.y), 0.0) - cornerR;
   float fw = max(fwidth(sdf), 1e-4);
-  float aa = 1.0 - smoothstep(-fw, fw, sdf);
+  float aa = 1.0 - smoothstep(-2.0 * fw, 0.0, sdf);
   float rimShade = 1.0 - 0.045 * smoothstep(-1.4 * fw, 0.0, sdf);
 `
       : `
+  float cornerR = max(uCorner, 0.0);
   vec2 extent = vec2(1.0, 1.0 / ${CARD_ASPECT.toFixed(3)});
-  vec2 pBox = (abs(vUv - 0.5) - 0.5) * extent + uCorner;
-  float sdf = length(max(pBox, 0.0)) + min(max(pBox.x, pBox.y), 0.0) - uCorner;
+  vec2 pBox = (abs(vUv - 0.5) - 0.5) * extent + cornerR;
+  float sdf = length(max(pBox, 0.0)) + min(max(pBox.x, pBox.y), 0.0) - cornerR;
   float aa = 1.0 - smoothstep(-0.008, 0.002, sdf);
   float rimShade = 1.0 - 0.045 * smoothstep(-0.008, 0.0, sdf);
 `;
@@ -163,6 +167,12 @@ void main() {
 
   vec2 uv = vUv;
   vec3 n = normalize(vNormal);
+  float rollClip = 1.0;
+  if (uCorner < -0.5) {
+    if (!gl_FrontFacing || n.z <= 0.695) discard;
+    float nfw = ${isWebGL2 || hasDerivatives ? "max(fwidth(n.z), 1e-4)" : "0.002"};
+    rollClip = smoothstep(0.695, 0.695 + 1.4 * nfw, n.z);
+  }
   if (!gl_FrontFacing) {
     uv.x = 1.0 - uv.x;
     n = -n;
@@ -175,7 +185,7 @@ ${edgeCode}
   float lit = dot(n, normalize(vec3(-0.35, 0.5, 0.8)));
   float dim = 1.0 - uShade * (1.0 - smoothstep(-0.1, 0.8, lit));
 
-  float a = aa * uAlpha;
+  float a = aa * uAlpha * rollClip;
   if (a < 0.004) discard;
   ${outName} = vec4(col.rgb * rimShade * dim * a, a);
 }
@@ -294,7 +304,8 @@ vec4 rays(vec2 p, vec2 dir, float reach, out vec3 cover) {
     if (float(i) >= taps) break;
     float t = (float(i) + grain) / taps;
     vec4 c = tap(p + dir * reach * (t - 0.5));
-    vec3 k = mix(spectrum(t), vec3(1.0), uScrollModes.z);
+    float achromatic = uScrollModes.w < -0.5 ? 0.55 : uScrollModes.z;
+    vec3 k = mix(spectrum(t), vec3(1.0), achromatic);
     colour += c.rgb * k;
     cover += c.a * k;
     weights += k;
@@ -341,12 +352,17 @@ void main() {
   float cylFlank = smoothstep(0.14, 0.45, far0);
   float cylReach = shorter * 0.0115 * cylFlank * cylW;
 
-  // Move the focus centre with the artwork pane, leaving middle rows sharp.
-  float paneX = vUv.x / (1.0 - 0.5 * uScrollModes.w);
-  float flank = smoothstep(0.54, 1.0, abs(2.0 * paneX - 1.0));
-  float gridReach = shorter * 0.025 * flank * uScrollModes.z;
+  // Move the focus centre with the artwork pane, leaving the center card razor-sharp.
+  bool rightPaneFocus = uScrollModes.w < -0.5;
+  float paneX = rightPaneFocus
+    ? clamp((vUv.x - 0.575) / 0.425, 0.0, 1.0)
+    : vUv.x / (1.0 - 0.5 * uScrollModes.w);
+  float flankX = smoothstep(rightPaneFocus ? 0.78 : 0.54, 1.0, abs(2.0 * paneX - 1.0));
+  float flankY = rightPaneFocus ? smoothstep(0.82, 1.0, abs(2.0 * vUv.y - 1.0)) : 0.0;
+  float flank = max(flankX, flankY * 0.72);
+  float gridReach = shorter * (rightPaneFocus ? 0.019 : 0.025) * flank * uScrollModes.z;
   vec2 stretch = dir * (portalReach + cylReach);
-  stretch += vec2(paneX < 0.5 ? -1.0 : 1.0, 0.3 * (vUv.y - 0.5)) * gridReach;
+  stretch += vec2(paneX < 0.5 ? -1.0 : 1.0, (rightPaneFocus ? 0.45 : 0.3) * (vUv.y - 0.5)) * gridReach;
   if (speed > 1.0) {
     vec2 way = flow / speed;
     float drawn = min(speed * 0.030, (shorter / uPixel) * 0.035) * uPixel;
