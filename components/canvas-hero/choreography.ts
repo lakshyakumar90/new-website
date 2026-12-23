@@ -1142,7 +1142,7 @@ export class ScrollChoreography {
         // overpower the crisp inner cluster around E-Commerce.
         if (!isFieldsHero && (current === 4 || fieldsBehindHero)) {
           const fieldZ = current === 4 ? a.at[2] : b.at[2];
-          const depthNorm = clamp((fieldZ + 1.25) / 1.53, 0, 1);
+          const depthNorm = clamp((fieldZ + 1.25) / 1.69, 0, 1);
           const veil = lerp(0.18, 1.0, smoothstep(0.15, 0.72, depthNorm));
           alpha *= current === 4 ? lerp(veil, 1.0, mix) : veil;
         }
@@ -1311,8 +1311,9 @@ export class ScrollChoreography {
           // Stratify the far layer across the pane. Different drift rates
           // keep the small sheets from tracing a circular outline.
           const seed = slot + 1;
-          const x = ((slot % 6) + 0.5 + 0.32 * Math.sin(seed * 13 + stage)) / 6;
-          const y = (Math.floor(slot / 6) + 0.5 + 0.41 * Math.cos(seed * 7.7 + stage * 2)) / 6;
+          const drift = Math.max(0, stage - 3.66) * 0.22;
+          const x = (((slot % 6) + 0.5 + 0.28 * Math.sin(seed * 13)) / 6 + drift) % 1;
+          const y = (((Math.floor(slot / 6) + 0.5 + 0.34 * Math.cos(seed * 7.7)) / 6 - drift) % 1 + 1) % 1;
           out.push({
             ...source,
             sheetId: 1000 + slot,
