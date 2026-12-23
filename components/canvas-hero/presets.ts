@@ -119,20 +119,20 @@ export function presetPose(kind: number, i: number, t: number) {
     }
 
     case 4: {
-      // Distant sheets drift outward behind the shrinking E-Commerce hero card.
+      // Tight cohesive inner bouquet behind E-Commerce with distant pale outer sheets.
       if (i === 0) {
         const drift = smoothstep(0.18, 1, t);
-        return pose(-0.14 * drift, -0.03 * drift, 0.56, lerp(0.58, 0.30, drift));
+        return pose(-0.12 * drift, -0.025 * drift, 0.56, lerp(0.54, 0.34, drift));
       }
       const phase = (i * 0.618034 + t * 0.52) % 1;
       const angle = i * 1.731 + t * 0.52;
-      const radius = lerp(0.82, 0.28, phase) * (0.77 + 0.23 * Math.sin(i * 7.1));
+      const radius = lerp(0.76, 0.21, phase) * (0.78 + 0.22 * Math.sin(i * 7.1));
       const envelope = smoothstep(0, 0.1, phase) * (1 - smoothstep(0.91, 1, phase));
       return pose(
-        radius * Math.cos(angle) + 0.09 * Math.sin(5 * t + i),
+        radius * Math.cos(angle) + 0.07 * Math.sin(5 * t + i),
         radius * Math.sin(angle),
         lerp(-1.25, 0.28, phase),
-        (0.041 + 0.35 * phase ** 2.7) * envelope,
+        (0.042 + 0.36 * phase ** 2.6) * envelope,
       );
     }
 

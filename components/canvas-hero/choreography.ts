@@ -1107,9 +1107,7 @@ export class ScrollChoreography {
         if (isActiveRollCard && rollWeight > 0.05) {
           corner = -1;
         }
-        if (fieldsBehindHero && mix > 0) {
-          alpha *= smootherstep(0.06, 0.42, mix);
-        }
+
         if (gridsExitSide && mix > 0) {
           alpha *= 1 - smootherstep(0.42, 0.88, mix);
         }
@@ -1128,11 +1126,25 @@ export class ScrollChoreography {
           b.h = a.h;
         }
         // During Rolls -> Fields, tuck emerging Fields cards strictly behind E-Commerce so they fan
-        // outward from behind its edges instead of popping out from inside/in front of it.
+        // outward from behind its edges. Close inner cluster appears while hero finishes unzooming;
+        // distant outer cards wait until hero is small and stay softly atmospheric.
+        const isFieldsHero = lead && poseSlotFor(4) === 0;
         if (fieldsBehindHero) {
+          const isCloseInner = b.at[2] > -0.18;
+          alpha *= isCloseInner
+            ? smootherstep(0.24, 0.64, mix)
+            : smootherstep(0.55, 0.96, mix);
           a.at = [b.at[0] * 0.58, b.at[1] * 0.58, Math.min(b.at[2], 0.24) - 0.65];
           a.q = b.q;
           a.h = b.h * 0.68;
+        }
+        // Atmospheric depth veil in Fields: farthest background cards stay softly pale and never
+        // overpower the crisp inner cluster around E-Commerce.
+        if (!isFieldsHero && (current === 4 || fieldsBehindHero)) {
+          const fieldZ = current === 4 ? a.at[2] : b.at[2];
+          const depthNorm = clamp((fieldZ + 1.25) / 1.53, 0, 1);
+          const veil = lerp(0.18, 1.0, smoothstep(0.15, 0.72, depthNorm));
+          alpha *= current === 4 ? lerp(veil, 1.0, mix) : veil;
         }
         // A sheet entering from zero area starts at its destination. Otherwise
         // invisible grid and roller slots sweep across the foreground.
@@ -1294,7 +1306,7 @@ export class ScrollChoreography {
 
       if (stage > 3 + TRANSITION_START[3] && stage < 5 && slot < 36) {
         const source = out[out.length - 1];
-        const field = current === 3 ? mix : 1 - mix;
+        const field = current === 3 ? smootherstep(0.52, 1.0, mix) : 1 - mix;
         if (field > 0.02) {
           // Stratify the far layer across the pane. Different drift rates
           // keep the small sheets from tracing a circular outline.
@@ -1317,7 +1329,7 @@ export class ScrollChoreography {
             ],
             size: unit * (0.032 + (slot % 4) * 0.012) * field,
             depth: -530 - 2 * FOCAL_V,
-            alpha: (0.22 + 0.07 * (slot % 5)) * field,
+            alpha: (0.14 + 0.045 * (slot % 4)) * field,
           });
         }
       }
