@@ -82,8 +82,8 @@ export function presetPose(kind: number, i: number, t: number) {
       const row = Math.floor(i / 4);
       const pan = smoothstep(0.14, 0.74, t);
       const unzoom = smoothstep(0.10, 0.44, t) * (1 - smoothstep(0.66, 0.94, t));
-      const zoom = lerp(1.16, 0.74, unzoom);
-      const pitchX = lerp(0.845, 0.94, unzoom) * zoom;
+      const zoom = lerp(1.14, 0.72, unzoom);
+      const pitchX = lerp(0.785, 0.88, unzoom) * zoom;
       const pitchY = lerp(1.018, 1.12, unzoom) * zoom;
       // Right column (col = +1, Web Dev at row 0) glides monotonically from top-right (+0.68)
       // directly to dead-center (0, 0) by t = 0.74, then zooms cleanly in place to fit.
@@ -100,16 +100,16 @@ export function presetPose(kind: number, i: number, t: number) {
     }
 
     case 3: {
-      // Web Dev -> E-Commerce Rolls: continuous vertical drum (arc = 1.02 rad, R = 0.88).
-      // Because R = 0.88 curves back into -Z at the top/bottom horizon, E-Commerce rolls
-      // smoothly out from BEHIND the bottom edge of Web Dev (never sticking out below the screen)
-      // while Web Dev rolls over the top and curves cleanly behind the drum.
+      // Web Dev -> E-Commerce Rolls: true full-circle 3D vertical cylinder (R = 0.72, arc = 1.36 rad).
+      // Cards keep constant full height all the way around the circle (never shrinking/popping at
+      // the top or bottom), while the fragment shader culls the back hemisphere (!gl_FrontFacing).
       const progress = smoothstep(0.18, 0.90, t);
-      const rollStep = 1.48;
-      const radius = 0.70;
+      const rollStep = 1.44;
+      const radius = 0.72;
       const angle = (4 + progress - i) * rollStep;
       const dist = Math.abs(angle);
-      const height = 0.994 * (1 - smoothstep(1.38, 1.47, dist));
+      // Only emit cards on/near the visible front hemisphere; keep constant height across the entire horizon
+      const height = dist < 2.25 ? 0.98 : 0;
       return pose(
         0,
         radius * Math.sin(angle),

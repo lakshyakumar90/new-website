@@ -130,17 +130,19 @@ export function buildCardFragShader(isWebGL2: boolean, hasDerivatives: boolean):
   const edgeCode =
     isWebGL2 || hasDerivatives
       ? `
+  float cornerR = max(uCorner, 0.0);
   vec2 extent = vec2(1.0, 1.0 / ${CARD_ASPECT.toFixed(3)});
-  vec2 pBox = (abs(vUv - 0.5) - 0.5) * extent + uCorner;
-  float sdf = length(max(pBox, 0.0)) + min(max(pBox.x, pBox.y), 0.0) - uCorner;
+  vec2 pBox = (abs(vUv - 0.5) - 0.5) * extent + cornerR;
+  float sdf = length(max(pBox, 0.0)) + min(max(pBox.x, pBox.y), 0.0) - cornerR;
   float fw = max(fwidth(sdf), 1e-4);
   float aa = 1.0 - smoothstep(-fw, fw, sdf);
   float rimShade = 1.0 - 0.045 * smoothstep(-1.4 * fw, 0.0, sdf);
 `
       : `
+  float cornerR = max(uCorner, 0.0);
   vec2 extent = vec2(1.0, 1.0 / ${CARD_ASPECT.toFixed(3)});
-  vec2 pBox = (abs(vUv - 0.5) - 0.5) * extent + uCorner;
-  float sdf = length(max(pBox, 0.0)) + min(max(pBox.x, pBox.y), 0.0) - uCorner;
+  vec2 pBox = (abs(vUv - 0.5) - 0.5) * extent + cornerR;
+  float sdf = length(max(pBox, 0.0)) + min(max(pBox.x, pBox.y), 0.0) - cornerR;
   float aa = 1.0 - smoothstep(-0.008, 0.002, sdf);
   float rimShade = 1.0 - 0.045 * smoothstep(-0.008, 0.0, sdf);
 `;
@@ -163,6 +165,7 @@ void main() {
 
   vec2 uv = vUv;
   vec3 n = normalize(vNormal);
+  if (uCorner < -0.5 && (!gl_FrontFacing || n.z <= 0.0)) discard;
   if (!gl_FrontFacing) {
     uv.x = 1.0 - uv.x;
     n = -n;
@@ -345,7 +348,7 @@ void main() {
   // Move the focus centre with the artwork pane, leaving the center card razor-sharp.
   bool rightPaneFocus = uScrollModes.w < -0.5;
   float paneX = rightPaneFocus
-    ? clamp((vUv.x - 0.5) * 2.0, 0.0, 1.0)
+    ? clamp((vUv.x - 0.575) / 0.425, 0.0, 1.0)
     : vUv.x / (1.0 - 0.5 * uScrollModes.w);
   float flankX = smoothstep(rightPaneFocus ? 0.78 : 0.54, 1.0, abs(2.0 * paneX - 1.0));
   float flankY = rightPaneFocus ? smoothstep(0.82, 1.0, abs(2.0 * vUv.y - 1.0)) : 0.0;

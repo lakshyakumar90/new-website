@@ -104,7 +104,7 @@ export default function Home() {
             style={
               {
                 "--sheet": curtainP * (1 - exit),
-                "--preview-inset": `${48 + 3 * smootherstep(0.18, 0.82, stage)}%`,
+                "--preview-inset": `${52 + 5.5 * smootherstep(0.18, 0.82, stage)}%`,
                 "--crop":
                   smootherstep(1.385, 1.5, scrollP) *
                   (1 - smootherstep(2.83, 3.03, scrollP)),
