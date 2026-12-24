@@ -119,34 +119,59 @@ export function presetPose(kind: number, i: number, t: number) {
     }
 
     case 4: {
-      // Unified diagonal 3D wave: cards enter small at top-left, grow largest & closest
-      // as they glide through center, and gradually shrink & recede toward bottom-right.
+      // Premotio-matched 3D Fields: calm, airy top-left (growing) -> center -> bottom-right (shrinking)
+      // diagonal wave with ~13 spaced inner/mid cards and ~12 small distant outer cards.
       const flow = smoothstep(0.04, 1, t);
       if (i === 0) {
-        // E-Commerce hero starts centered & frontmost, then joins the same down-right recede.
-        const u = lerp(0.5, 0.94, flow);
-        const recede = smoothstep(0.5, 0.94, u);
+        // E-Commerce hero starts at refined 0.42 height, then smoothly drifts down-right & shrinks.
+        const recede = smoothstep(0.0, 1.0, flow);
         return pose(
-          (u - 0.5) * 0.62,
-          -(u - 0.5) * 0.62,
-          lerp(0.56, -0.55, recede),
-          lerp(0.54, 0.14, recede),
+          0.22 * recede,
+          -0.24 * recede,
+          lerp(0.52, -0.35, recede),
+          lerp(0.42, 0.16, recede),
         );
       }
-      const p0 = (i * 0.618034) % 1;
-      const phase = (p0 + flow * 0.68) % 1;
-      const bell = Math.pow(Math.sin(phase * Math.PI), 1.65);
-      const envelope = smoothstep(0, 0.08, phase) * (1 - smoothstep(0.92, 1, phase));
-      const diag = (phase - 0.5) * 1.16;
-      const hash = Math.sin(i * 12.9898 + 78.233) * 43758.5453;
-      const lateralSeed = (hash - Math.floor(hash)) * 2 - 1;
-      const lateralSpread = lerp(0.56, 0.32, bell);
-      const lat = lateralSeed * lateralSpread;
-      const x = diag * 0.76 + lat * 0.65;
-      const y = -diag * 0.76 + lat * 0.65;
-      // Keep max z <= 0.38 at t=0 (strictly behind E-Commerce's 0.56), rising to 0.44 as E-Commerce recedes
-      const z = lerp(-1.25, lerp(0.36, 0.44, flow), bell) - (i % 7) * 0.014;
-      const h = (0.045 + 0.44 * bell) * envelope;
+      // Low-discrepancy Halton base-3 for even, non-clumping lateral distribution
+      let n = i;
+      let f = 1 / 3;
+      let halton3 = 0;
+      while (n > 0) {
+        halton3 += f * (n % 3);
+        n = Math.floor(n / 3);
+        f /= 3;
+      }
+      const latSigned = halton3 * 2 - 1; // [-1, 1] well-separated
+
+      if (i <= 11) {
+        // Inner / midground cluster: 11 unique service cards flowing calmly top-left -> bottom-right
+        const p0 = ((i - 1) / 11 + 0.06) % 1;
+        const phase = (p0 + flow * 0.42) % 1;
+        const bell = Math.pow(Math.sin(phase * Math.PI), 1.45);
+        const envelope = smoothstep(0, 0.09, phase) * (1 - smoothstep(0.91, 1, phase));
+        const diag = (phase - 0.5) * 0.90;
+        const lat = latSigned * lerp(0.38, 0.28, bell);
+        const x = diag * 0.74 + lat * 0.68;
+        const y = -diag * 0.74 + lat * 0.68;
+        const z = lerp(-0.82, lerp(0.30, 0.44, flow), bell) - (i % 5) * 0.02;
+        const h = (0.075 + 0.295 * bell) * envelope;
+        return pose(x, y, z, h);
+      }
+
+      // Outer distant periphery (14 small cards): slower parallax drift across the full right pane
+      const idx = i - 12;
+      const p0 = (idx / 14 + 0.12) % 1;
+      const phase = (p0 + flow * 0.24) % 1;
+      const bell = Math.sin(phase * Math.PI);
+      const envelope = smoothstep(0, 0.1, phase) * (1 - smoothstep(0.9, 1, phase));
+      const diag = (phase - 0.5) * 1.18;
+      // Push outer cards away from dead center so the middle stays breathable
+      const sideSign = idx % 2 === 0 ? 1 : -1;
+      const lat = sideSign * (0.28 + Math.abs(latSigned) * 0.30);
+      const x = diag * 0.72 + lat * 0.70;
+      const y = -diag * 0.72 + lat * 0.70;
+      const z = lerp(-1.25, -0.58, bell);
+      const h = (0.055 + 0.065 * bell) * envelope;
       return pose(x, y, z, h);
     }
 

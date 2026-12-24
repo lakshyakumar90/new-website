@@ -1030,7 +1030,7 @@ export class ScrollChoreography {
       const visible = (kind: number) => {
         if (kind === 1) return slot < 26;
         if (kind === 2) return (slot < 12 && slot !== 10) || slot === 16;
-        if (kind === 4) return slot < 48;
+        if (kind === 4) return slot < 26;
         return slot < 12;
       };
       if (sink > 0) {
@@ -1304,16 +1304,16 @@ export class ScrollChoreography {
         ],
       });
 
-      if (stage > 3 + TRANSITION_START[3] && stage < 5 && slot < 36) {
+      if (stage > 3 + TRANSITION_START[3] && stage < 5 && slot < 16) {
         const source = out[out.length - 1];
         const field = current === 3 ? smootherstep(0.52, 1.0, mix) : 1 - mix;
         if (field > 0.02) {
           // Stratify the far layer across the pane. Different drift rates
           // keep the small sheets from tracing a circular outline.
           const seed = slot + 1;
-          const drift = Math.max(0, stage - 3.66) * 0.22;
-          const x = (((slot % 6) + 0.5 + 0.28 * Math.sin(seed * 13)) / 6 + drift) % 1;
-          const y = (((Math.floor(slot / 6) + 0.5 + 0.34 * Math.cos(seed * 7.7)) / 6 - drift) % 1 + 1) % 1;
+          const drift = Math.max(0, stage - 3.66) * 0.14;
+          const x = (((slot % 4) + 0.5 + 0.30 * Math.sin(seed * 13)) / 4 + drift) % 1;
+          const y = (((Math.floor(slot / 4) + 0.5 + 0.30 * Math.cos(seed * 7.7)) / 4 - drift) % 1 + 1) % 1;
           out.push({
             ...source,
             sheetId: 1000 + slot,
