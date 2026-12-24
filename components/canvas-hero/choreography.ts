@@ -1095,17 +1095,23 @@ export class ScrollChoreography {
         const rollSlot = lead ? poseSlotFor(3) : -1;
         const isRollWebDev = rollSlot === 4;
         const isRollEcom = rollSlot === 5;
+        const isRollBack = rollSlot === 6 || rollSlot === 7;
         const rollsToFields = current === 3 && next === 4 && mix > 0;
         const fieldsBehindHero = rollsToFields && !isRollEcom;
-        // During Grids -> Rolls, E-Commerce exits cleanly with side cards and mounts at stage >= 3.
+        // During Grids -> Rolls, only Web Dev sits in front; E-Commerce & back drum cards mount at stage >= 3.
         // During Rolls -> Fields, only E-Commerce smoothly unbends in front while all other cards
         // emerge cleanly behind it without clipping through the hero card.
         const isActiveRollCard =
           rollWeight > 0.01 &&
-          ((isRollWebDev && !rollsToFields) || (isRollEcom && current >= 3));
+          ((isRollWebDev && !rollsToFields) ||
+            (isRollEcom && current >= 3) ||
+            (isRollBack && current === 3 && !rollsToFields));
         cardRollWeight = isActiveRollCard ? rollWeight : 0;
         if (isActiveRollCard && rollWeight > 0.05) {
           corner = -1;
+        }
+        if (current === 3 && !rollsToFields && isRollBack) {
+          alpha *= smoothstep(0.0, 0.14, localTime);
         }
 
         if (gridsExitSide && mix > 0) {
@@ -1119,8 +1125,8 @@ export class ScrollChoreography {
             : poseTime,
         );
         const b = presetPose(next, poseSlotFor(next), next === 1 ? stage - next : 0);
-        // Keep E-Commerce exiting cleanly to the right during Grids -> Rolls instead of sweeping across Web Dev
-        if (current === 2 && next === 3 && isRollEcom) {
+        // Keep E-Commerce & back drum cards exiting cleanly during Grids -> Rolls instead of sweeping across Web Dev
+        if (current === 2 && next === 3 && (isRollEcom || isRollBack)) {
           b.at = a.at;
           b.q = a.q;
           b.h = a.h;
@@ -1145,6 +1151,12 @@ export class ScrollChoreography {
           const depthNorm = clamp((fieldZ + 1.25) / 1.69, 0, 1);
           const veil = lerp(0.18, 1.0, smoothstep(0.15, 0.72, depthNorm));
           alpha *= current === 4 ? lerp(veil, 1.0, mix) : veil;
+        }
+        // During Fields -> Reveals, push retiring Fields cards cleanly behind the rising Reveals poster
+        // and fade them out smoothly so no small field card sits on top of the growing front card.
+        if (current === 4 && next === 5 && (!visible(5) || b.h === 0)) {
+          b.at = [a.at[0] * 0.45, a.at[1] * 0.45, -0.75];
+          alpha *= 1 - smootherstep(0.12, 0.68, mix);
         }
         // A sheet entering from zero area starts at its destination. Otherwise
         // invisible grid and roller slots sweep across the foreground.
@@ -1265,7 +1277,7 @@ export class ScrollChoreography {
       const baseAxisVal =
         c.smooth.axis + wrapHalfPi(targetAxis - c.smooth.axis) * align;
       const finalBend =
-        lerp(baseBendVal, -0.52, carouselWeight) - Math.pow(cardRollWeight, 0.45) * aspect * 1.50;
+        lerp(baseBendVal, -0.52, carouselWeight) - Math.pow(cardRollWeight, 0.45) * aspect * 1.442;
       const finalAxis = lerp(
         lerp(baseAxisVal, 0, carouselWeight),
         Math.PI / 2,
@@ -1311,9 +1323,9 @@ export class ScrollChoreography {
           // Stratify the far layer across the pane. Different drift rates
           // keep the small sheets from tracing a circular outline.
           const seed = slot + 1;
-          const drift = Math.max(0, stage - 3.66) * 0.14;
-          const x = (((slot % 4) + 0.5 + 0.30 * Math.sin(seed * 13)) / 4 + drift) % 1;
-          const y = (((Math.floor(slot / 4) + 0.5 + 0.30 * Math.cos(seed * 7.7)) / 4 - drift) % 1 + 1) % 1;
+          const drift = Math.max(0, stage - 3.66) * 0.12;
+          const x = ((((slot % 4) + 0.5 + 0.30 * Math.sin(seed * 13)) / 4 - drift) % 1 + 1) % 1;
+          const y = ((Math.floor(slot / 4) + 0.5 + 0.30 * Math.cos(seed * 7.7)) / 4) % 1;
           out.push({
             ...source,
             sheetId: 1000 + slot,

@@ -98,15 +98,14 @@ export function presetPose(kind: number, i: number, t: number) {
     }
 
     case 3: {
-      // Web Dev -> E-Commerce Rolls: 2-card portrait cylinder (only i=4 Web Dev & i=5 E-Commerce).
-      // Arc = 1.29 / 0.86 = 1.50 rad (±0.75 rad), rollStep = 1.60 rad (0.10 rad crisp gap).
-      // At rest (progress = 0), Web Dev fills the entire visible front arc solo while E-Commerce
-      // sits completely behind the bottom horizon (n.z <= 0.66) and emerges smoothly on scroll.
+      // Web Dev -> E-Commerce Rolls: 4-card 3D rotating drum (i = 4..7) spaced by PI/2.
+      // Arc = 1.24 / 0.86 = 1.442 rad, leaving a crisp 0.129 rad gap between adjacent cards
+      // where the curved back-side cards on the far side of the drum are cleanly visible.
       const progress = smoothstep(0.10, 0.66, t);
-      const rollStep = 1.60;
+      const rollStep = Math.PI / 2;
       const radius = 0.86;
       const angle = (4 + progress - i) * rollStep;
-      const height = i === 4 || i === 5 ? 1.29 : 0;
+      const height = i >= 4 && i <= 7 ? 1.24 : 0;
       return pose(
         0,
         radius * Math.sin(angle),
@@ -117,20 +116,21 @@ export function presetPose(kind: number, i: number, t: number) {
     }
 
     case 4: {
-      // Premotio-matched 3D Fields: calm, airy top-left (growing) -> center -> bottom-right (shrinking)
-      // diagonal wave with ~13 spaced inner/mid cards and ~12 small distant outer cards.
-      const flow = smoothstep(0.04, 1, t);
+      // Premotio-matched 3D Fields: calm 3D cylindrical cloud orbiting around Y-axis.
+      // Front hemisphere drifts left -> right (left side approaches & grows bigger;
+      // right side recedes & shrinks smaller); back hemisphere drifts right -> left behind.
+      const orbit = smoothstep(0.04, 1, t) * 1.45;
       if (i === 0) {
-        // E-Commerce hero starts at refined 0.42 height, then smoothly drifts down-right & shrinks.
-        const recede = smoothstep(0.0, 1.0, flow);
-        return pose(
-          0.22 * recede,
-          -0.24 * recede,
-          lerp(0.52, -0.35, recede),
-          lerp(0.42, 0.16, recede),
-        );
+        // E-Commerce hero starts dead-center in front (h = 0.42) and joins the smooth orbit right.
+        const theta = orbit;
+        const r = 0.42;
+        const x = r * Math.sin(theta);
+        const z = r * Math.cos(theta);
+        const depthNorm = clamp((z + 0.42) / 0.84, 0, 1);
+        const h = lerp(0.16, 0.42, Math.pow(depthNorm, 1.25));
+        return pose(x, -0.04 * Math.sin(theta), z + 0.08, h);
       }
-      // Low-discrepancy Halton base-3 for even, non-clumping lateral distribution
+      // Low-discrepancy Halton base-3 for even, non-clumping vertical distribution
       let n = i;
       let f = 1 / 3;
       let halton3 = 0;
@@ -139,37 +139,29 @@ export function presetPose(kind: number, i: number, t: number) {
         n = Math.floor(n / 3);
         f /= 3;
       }
-      const latSigned = halton3 * 2 - 1; // [-1, 1] well-separated
+      const ySigned = halton3 * 2 - 1; // [-1, 1] well-separated vertically
 
       if (i <= 11) {
-        // Inner / midground cluster: 11 unique service cards flowing calmly top-left -> bottom-right
-        const p0 = ((i - 1) / 11 + 0.06) % 1;
-        const phase = (p0 + flow * 0.42) % 1;
-        const bell = Math.pow(Math.sin(phase * Math.PI), 1.45);
-        const envelope = smoothstep(0, 0.09, phase) * (1 - smoothstep(0.91, 1, phase));
-        const diag = (phase - 0.5) * 0.90;
-        const lat = latSigned * lerp(0.38, 0.28, bell);
-        const x = diag * 0.74 + lat * 0.68;
-        const y = -diag * 0.74 + lat * 0.68;
-        const z = lerp(-0.82, lerp(0.30, 0.44, flow), bell) - (i % 5) * 0.02;
-        const h = (0.075 + 0.295 * bell) * envelope;
+        // Inner / midground 3D orbital cluster (11 unique service cards, strictly separated in Z)
+        const theta0 = (i / 12) * Math.PI * 2;
+        const theta = theta0 + orbit;
+        const r = 0.36 + (i % 3) * 0.07;
+        const x = r * Math.sin(theta);
+        const y = ySigned * 0.33;
+        const z = r * Math.cos(theta) - (i % 4) * 0.018;
+        const depthNorm = clamp((z + 0.56) / 1.06, 0, 1);
+        const h = lerp(0.11, 0.38, Math.pow(depthNorm, 1.35));
         return pose(x, y, z, h);
       }
 
-      // Outer distant periphery (14 small cards): slower parallax drift across the full right pane
+      // Outer distant periphery (14 small cards) orbiting calmly on a wider, deeper cylinder
       const idx = i - 12;
-      const p0 = (idx / 14 + 0.12) % 1;
-      const phase = (p0 + flow * 0.24) % 1;
-      const bell = Math.sin(phase * Math.PI);
-      const envelope = smoothstep(0, 0.1, phase) * (1 - smoothstep(0.9, 1, phase));
-      const diag = (phase - 0.5) * 1.18;
-      // Push outer cards away from dead center so the middle stays breathable
-      const sideSign = idx % 2 === 0 ? 1 : -1;
-      const lat = sideSign * (0.28 + Math.abs(latSigned) * 0.30);
-      const x = diag * 0.72 + lat * 0.70;
-      const y = -diag * 0.72 + lat * 0.70;
-      const z = lerp(-1.25, -0.58, bell);
-      const h = (0.055 + 0.065 * bell) * envelope;
+      const theta = (idx / 14) * Math.PI * 2 + orbit * 0.55 + 0.42;
+      const r = 0.62 + (idx % 3) * 0.08;
+      const x = r * Math.sin(theta) * 0.74;
+      const y = ySigned * 0.56;
+      const z = -0.78 + 0.32 * Math.cos(theta);
+      const h = lerp(0.055, 0.115, 0.5 + 0.5 * Math.cos(theta));
       return pose(x, y, z, h);
     }
 
