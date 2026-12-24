@@ -28,9 +28,7 @@ export function presetPose(kind: number, i: number, t: number) {
       // behind their parent carousel card so they peel smoothly out from behind into Rings.
       const isTucked = i >= 12;
       // Start each new sheet behind the closest lead to its radial slot.
-      const parentIdx = i >= 22
-        ? 2 + 3 * (i - 22)
-        : isTucked ? Math.round(1.4 + (i - 12) * 1.2) % 12 : i;
+      const parentIdx = isTucked ? Math.round((i - 12) * 1.5) % 12 : i;
       const p = CATEGORY_START + t * CATEGORY_STEP;
       const join = FEED_START + FEED_DURATION + parentIdx * FEED_INTERVAL;
       const lastJoin = FEED_START + FEED_DURATION + 11 * FEED_INTERVAL;
@@ -56,18 +54,18 @@ export function presetPose(kind: number, i: number, t: number) {
     }
 
     case 1: {
-      // Local SEO — Rings: 16 fuller outer cards + 10 inner cards matching Premotio's
-      // clean radial symmetry and crisp white center hole.
-      const inner = i >= 12 && i < 22;
-      const idx = inner ? i - 12 : i < 12 ? i + Math.floor(i / 3) : 3 + 4 * (i - 22);
-      const base = -idx * 2 * Math.PI / (inner ? 10 : 16);
-      const angle = base + (inner ? -0.275 - t * 0.504 : 0.67 + t * 0.504);
-      const radius = inner ? 0.202 : 0.418;
+      // Local SEO — Rings: 12 unique outer cards + 8 inner cards for airy radial symmetry
+      // and a crisp white center hole.
+      const inner = i >= 12 && i < 20;
+      const idx = inner ? i - 12 : i;
+      const base = (-idx * 2 * Math.PI) / (inner ? 8 : 12);
+      const angle = base + (inner ? 0.15 - t * 0.504 : 0.67 + t * 0.504);
+      const radius = inner ? 0.205 : 0.418;
       return pose(
         radius * Math.sin(angle),
         -radius * Math.cos(angle),
         (inner ? -0.18 : 0.08) - idx * 0.006,
-        inner ? 0.164 : 0.196,
+        inner ? 0.168 : 0.204,
         quatFromEulerXYZ(0, 0, angle - Math.PI + (inner ? 0.24 : 0.085)),
       );
     }

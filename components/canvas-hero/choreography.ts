@@ -1003,9 +1003,7 @@ export class ScrollChoreography {
           smootherstep(0.05, 0.95, uPeel),
         ) *
         (1 - 0.12 * peelArc);
-      const sharpPoster =
-        smootherstep(1.76, 1.94, stage) * (1 - smootherstep(4.82, 5.0, stage));
-      let corner = lerp(0.038, 0.046, uPeel) * (1 - sharpPoster);
+      let corner = lerp(0.038, 0.046, uPeel);
       let cardRollWeight = 0;
       let alpha = c.isFill && uGather === 0 ? 0 : 1;
 
@@ -1023,12 +1021,14 @@ export class ScrollChoreography {
       const enter = lead
         ? smootherstep(start, start + FEED_DURATION, pScroll)
         : smootherstep(1.32, CATEGORY_START, pScroll);
+      // Pointed 90-degree poster corners across all 7 services once cards enter the showcase.
+      corner *= 1 - enter;
       const sink = lead
         ? smootherstep(1.15, 1.37, pScroll) * (1 - enter)
         : retreat;
       const sheetScale = 1 - (lead ? 0.12 : 0.68) * sink;
       const visible = (kind: number) => {
-        if (kind === 1) return slot < 26;
+        if (kind === 1) return slot < 20;
         if (kind === 2) return (slot < 12 && slot !== 10) || slot === 16;
         if (kind === 4) return slot < 26;
         return slot < 12;
@@ -1321,7 +1321,7 @@ export class ScrollChoreography {
             bend: 0,
             axis: 0,
             flutter: 0,
-            corner: 0.04,
+            corner: 0,
             carouselLens: 0,
             worldAt: [
               (portrait ? 0 : vw * 0.2875) + (x - 0.5) * vw * (portrait ? 0.94 : 0.42),
