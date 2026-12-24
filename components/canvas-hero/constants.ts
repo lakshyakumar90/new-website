@@ -1,12 +1,21 @@
 import type { PosterKind, Vec2, Vec3 } from "./types";
 
 // Scroll track & preset timeline constants
-export const TRACK_END = 3.57;
-// Scroll positions where each service takes over. Both anchor links and the
-// renderer use these marks, so a short transition does not shift later cues.
-export const SERVICE_MARKS = [1.5, 1.719, 1.924, 2.115, 2.332, 2.548, 2.758] as const;
+export const TRACK_END = 3.64;
+export const SERVICE_MARKS = [1.5, 1.754, 1.964, 2.174, 2.384, 2.714, 3.094] as const;
+// Navigation lands on a hold, independently of each pose start.
+export const SERVICE_LANDINGS = SERVICE_MARKS.map((m, i) =>
+  i < 5 ? 8530 / 9 + 126 * i : Math.round(m * 600 + 22),
+);
 export const CATEGORY_START = SERVICE_MARKS[0];
 export const CATEGORY_STEP = 0.205;
+
+// Single full-height sheet fills the visible front arc of the drum; the next
+// sheet enters across a narrow seam only once scrolling starts.
+export const ROLL_ARC = 2.40;
+export const ROLL_STEP = ROLL_ARC + 0.048;
+export const ROLL_RADIUS = 0.60;
+export const ROLL_CLIP_NZ = 0.38;
 
 export function serviceStage(progress: number) {
   if (progress < CATEGORY_START) return (progress - CATEGORY_START) / CATEGORY_STEP;
@@ -19,6 +28,20 @@ export function serviceStage(progress: number) {
     }
   }
   return last + (progress - SERVICE_MARKS[last]) / CATEGORY_STEP;
+}
+
+// Keep projection and pose origins aligned with .motion-stage container queries.
+// WebGL coordinates are relative to the viewport center with y pointing up.
+export function serviceField(width: number, height: number, viewportWidth: number) {
+  const portrait = width < 700;
+  const fieldWidth = portrait ? width : width < 1040 ? width * .4695 : width - viewportWidth * .584;
+  const fieldHeight = portrait ? height * .54147 : height;
+  return {
+    fieldWidth,
+    fieldHeight,
+    centerX: (width - fieldWidth) / 2,
+    centerY: (height - fieldHeight) / 2,
+  };
 }
 
 export const FEED_START = 1.14;
@@ -103,13 +126,13 @@ export const DETACH_BLEND = 0.4;
 export const PUSH_RADIUS_FRAC = 0.42;
 export const PUSH_RADIUS_MIN = 190;
 export const PUSH_BASE = 1950;
-export const PUSH_VEL = 4.4;
-export const PUSH_DRAG = 4.8;
+export const PUSH_VEL = 2.1;
+export const PUSH_DRAG = 2.3;
 export const PUSH_MAX_SPEED = 2000;
 export const SPRING_OMEGA = (2 * Math.PI) / 1.15;
-export const SPRING_ZETA = 0.56;
+export const SPRING_ZETA = 0.82;
 export const TURN_OMEGA = (2 * Math.PI) / 1.5;
-export const TURN_ZETA = 0.45;
+export const TURN_ZETA = 0.76;
 export const TURN_LIMIT = 0.6;
 
 // Optical post-process constants

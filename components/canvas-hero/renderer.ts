@@ -1,6 +1,7 @@
 import { gridLens } from "./choreography";
 import {
   ATLAS_H,
+  serviceField,
   ATLAS_W,
   CARD_ASPECT,
   CELL_H,
@@ -17,7 +18,7 @@ import {
   WAKE_MAX_SPEED,
   WAKE_MIN_SPEED,
 } from "./constants";
-import { rotateByQuat, smootherstep } from "./math";
+import { lerp, rotateByQuat, smootherstep } from "./math";
 import {
   FULLSCREEN_VERT,
   WAKE_FRAG_SHADER,
@@ -88,7 +89,14 @@ export function createHeroRenderer(
     const wakeProg = createProgram(gl, FULLSCREEN_VERT, WAKE_FRAG_SHADER);
 
     if (cardProg && halfOptProg && fullOptProg) {
-      const plane = buildSubdividedPlane(48);
+      const segments = 48;
+      const plane = buildSubdividedPlane(segments);
+      // Distant flat sheets only need the four corners of the existing mesh.
+      const bottom = segments * (segments + 1);
+      const flatIndices = [0, bottom, segments, segments, bottom, bottom + segments];
+      const indices = new Uint16Array(plane.indices.length + flatIndices.length);
+      indices.set(plane.indices);
+      indices.set(flatIndices, plane.indices.length);
       const posBuf = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
       gl.bufferData(gl.ARRAY_BUFFER, plane.verts, gl.STATIC_DRAW);
@@ -99,7 +107,7 @@ export function createHeroRenderer(
 
       const idxBuf = gl.createBuffer();
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, plane.indices, gl.STATIC_DRAW);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
 
       const quadBuf = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
@@ -465,18 +473,23 @@ export function createHeroRenderer(
         const scatter =
           smootherstep(0.3, 0.49, smoothScrollP) *
           (1 - smootherstep(1.07, 1.32, smoothScrollP));
-        const gridsEdgeBlur =
-          smootherstep(1.88, 1.95, smoothScrollP) *
-          (1 - smootherstep(2.30, 2.38, smoothScrollP));
+        const rightPaneBlur =
+          vw < 768
+            ? 0
+            : smootherstep(1.38, 1.52, smoothScrollP) *
+              (1 - smootherstep(3.33, 3.45, smoothScrollP));
+        const rollCalm =
+          smootherstep(2.12, 2.17, smoothScrollP) *
+          (1 - smootherstep(2.31, 2.36, smoothScrollP));
         const panel =
           vw < 768
             ? 0
             : smootherstep(0.58, 0.74, smoothScrollP) *
               (1 - smootherstep(1.015, 1.16, smoothScrollP));
-        const activeScatter = Math.max(scatter, gridsEdgeBlur * 0.72);
-        const activePanel = gridsEdgeBlur > 0.01 && vw >= 768 ? -1.0 : panel;
+        const activeScatter = Math.max(scatter, rightPaneBlur * lerp(0.84, 0.36, rollCalm));
+        const activePanel = rightPaneBlur > 0.01 && vw >= 768 ? -1.0 : panel;
         gl.uniform4f(loc.uScrollModes, portalW, cylW, activeScatter, activePanel);
-        const transparentBg = smootherstep(3.09, 3.21, smoothScrollP);
+        const transparentBg = 0;
         gl.uniform1f(loc.uTransparentBg, useHalf ? transparentBg : 0);
       };
 
@@ -582,6 +595,7 @@ export function createHeroRenderer(
             gridLens(smoothScrollP, vh),
           );
 
+          const { centerX, centerY } = serviceField(vw, vh, window.innerWidth);
           const layers = drawCards.length;
           const firstSpoke = drawCards.findIndex((card) => card.onRing);
           const spokeCount = drawCards.filter((card) => card.onRing).length;
@@ -618,21 +632,21 @@ export function createHeroRenderer(
             gl.uniform4f(cLoc.uTube, p.tube[0], p.tube[1], p.tube[2], p.tube[3]);
             gl.uniform4f(cLoc.uWay, p.way[0], p.way[1], p.way[2], p.way[3]);
             gl.uniform1f(cLoc.uFlightDepth, p.flightDepth ?? 0);
-            const portrait = vw < vh * 0.86;
             gl.uniform3f(
               cLoc.uCarouselLens,
-              portrait ? 0 : vw * 0.2875,
-              portrait ? -vh * 0.235 : 0,
+              centerX,
+              centerY,
               p.carouselLens ?? 0,
             );
             gl.uniform1f(cLoc.uCorner, p.corner);
             gl.uniform1f(cLoc.uAlpha, p.alpha);
 
+            const flat = p.bend === 0 && p.flutter === 0 && !p.tube[3];
             gl.drawElements(
               gl.TRIANGLES,
-              plane.indices.length,
+              flat ? flatIndices.length : plane.indices.length,
               gl.UNSIGNED_SHORT,
-              0,
+              flat ? plane.indices.byteLength : 0,
             );
           }
           gl.depthRange(0, 1);

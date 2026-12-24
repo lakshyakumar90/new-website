@@ -1,4 +1,4 @@
-import { CARD_ASPECT, EXIT_ANGLE, FOCAL_V, WAKE_DECAY, WAKE_MAX_SPEED } from "./constants";
+import { CARD_ASPECT, EXIT_ANGLE, FOCAL_V, ROLL_CLIP_NZ, WAKE_DECAY, WAKE_MAX_SPEED } from "./constants";
 
 // ─── WebGL Shaders ───────────────────────────────────────────────────────────
 
@@ -108,6 +108,12 @@ void main() {
   float carouselShift = uCarouselLens.z < 0.0
     ? pow(clamp(1.0 - abs(normal.z), 0.0, 1.0), 2.4) * (-uCarouselLens.z)
     : -world.z * uCarouselLens.z;
+  // Keep the drum circular in y. Only its width recedes at the silhouette.
+  if (uCarouselLens.z < 0.0) {
+    world.x = mix(world.x, uCarouselLens.x, carouselShift);
+    clipXY.x = world.x * ${FOCAL_V.toFixed(1)} / (uViewport.x * 0.5);
+    carouselShift = 0.0;
+  }
   tableW = max(0.2, tableW + carouselShift);
   float clipW = mix(camZ, ${FOCAL_V.toFixed(1)} * tableW, uFlightDepth);
   clipXY += uCarouselLens.xy * carouselShift * ${FOCAL_V.toFixed(1)} / (uViewport * 0.5);
@@ -168,15 +174,12 @@ void main() {
   vec2 uv = vUv;
   vec3 n = normalize(vNormal);
   float rollClip = 1.0;
-  float backShade = 1.0;
   if (uCorner < -0.5) {
-    float an = abs(n.z);
-    if (an <= 0.06) discard;
+    float an = n.z;
+    if (an <= ${ROLL_CLIP_NZ.toFixed(3)}) discard;
     float nfw = ${isWebGL2 || hasDerivatives ? "max(fwidth(an), 1e-4)" : "0.004"};
-    rollClip = smoothstep(0.06, 0.06 + 2.0 * nfw, an);
-    if (!gl_FrontFacing) {
-      backShade = 0.80;
-    }
+    rollClip = smoothstep(${ROLL_CLIP_NZ.toFixed(3)}, ${ROLL_CLIP_NZ.toFixed(3)} + 2.0 * nfw, an);
+
   }
   if (!gl_FrontFacing) {
     uv.x = 1.0 - uv.x;
@@ -192,7 +195,7 @@ ${edgeCode}
 
   float a = aa * uAlpha * rollClip;
   if (a < 0.004) discard;
-  ${outName} = vec4(col.rgb * rimShade * dim * backShade * a, a);
+  ${outName} = vec4(col.rgb * rimShade * dim * a, a);
 }
 `;
 }
@@ -360,12 +363,12 @@ void main() {
   // Move the focus centre with the artwork pane, leaving the center card razor-sharp.
   bool rightPaneFocus = uScrollModes.w < -0.5;
   float paneX = rightPaneFocus
-    ? clamp((vUv.x - 0.575) / 0.425, 0.0, 1.0)
+    ? clamp((vUv.x - 0.584) / 0.416, 0.0, 1.0)
     : vUv.x / (1.0 - 0.5 * uScrollModes.w);
-  float flankX = smoothstep(rightPaneFocus ? 0.78 : 0.54, 1.0, abs(2.0 * paneX - 1.0));
-  float flankY = rightPaneFocus ? smoothstep(0.82, 1.0, abs(2.0 * vUv.y - 1.0)) : 0.0;
+  float flankX = smoothstep(rightPaneFocus ? 0.68 : 0.54, 1.0, abs(2.0 * paneX - 1.0));
+  float flankY = rightPaneFocus ? smoothstep(0.76, 1.0, abs(2.0 * vUv.y - 1.0)) : 0.0;
   float flank = max(flankX, flankY * 0.72);
-  float gridReach = shorter * (rightPaneFocus ? 0.019 : 0.025) * flank * uScrollModes.z;
+  float gridReach = shorter * (rightPaneFocus ? 0.022 : 0.025) * flank * uScrollModes.z;
   vec2 stretch = dir * (portalReach + cylReach);
   stretch += vec2(paneX < 0.5 ? -1.0 : 1.0, (rightPaneFocus ? 0.45 : 0.3) * (vUv.y - 0.5)) * gridReach;
   if (speed > 1.0) {

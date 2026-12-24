@@ -31,7 +31,8 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
     const renderer = createHeroRenderer(canvas, atlasCanvas);
     if (!renderer) return;
 
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let reduced = motion.matches;
     let vw = Math.max(1, canvas.clientWidth);
     let vh = Math.max(1, canvas.clientHeight);
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -52,6 +53,10 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       );
     };
 
+    const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+    if (navigation?.type === "reload" && !location.hash && getScrollProgress() >= 1.35 && getScrollProgress() <= 3.49) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
     let targetScrollP = getScrollProgress();
     let smoothScrollP = targetScrollP;
     let portalTimeScale = smoothScrollP < FREEZE_THRESHOLD ? 1 : 0;
@@ -64,17 +69,23 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       pointer.active = rawPtr.active;
       const vxRaw = prevPtr && dt > 0 ? (rawPtr.x - prevPtr.x) / dt : 0;
       const vyRaw = prevPtr && dt > 0 ? (rawPtr.y - prevPtr.y) / dt : 0;
-      pointer.vx += (vxRaw - pointer.vx) * 0.35;
-      pointer.vy += (vyRaw - pointer.vy) * 0.35;
+      const follow = 1 - Math.exp(-dt / 0.075);
+      const limit = Math.min(1, 1600 / Math.max(1, Math.hypot(vxRaw, vyRaw)));
+      pointer.vx += (vxRaw * limit - pointer.vx) * follow;
+      pointer.vy += (vyRaw * limit - pointer.vy) * follow;
       pointer.x = rawPtr.x;
       pointer.y = rawPtr.y;
       prevPtr = pointer.active ? { x: rawPtr.x, y: rawPtr.y } : null;
 
       if (dt > 0) {
-        const sAlpha = 1 - Math.exp(-dt * 7.8);
+        const services = smoothScrollP >= 1.35 && smoothScrollP <= 3.49;
+        const sAlpha = 1 - Math.exp(-dt * (services ? 13 : 7.8));
         const rawStep = (targetScrollP - smoothScrollP) * sAlpha;
-        const maxStep =
-          dt * Math.max(0.56, Math.abs(targetScrollP - smoothScrollP) * 5.6);
+        // Bound travel even when multiple wheel events arrive in one frame.
+        const gap = Math.abs(targetScrollP - smoothScrollP);
+        const maxStep = services
+          ? Math.min(dt, 1 / 30) * (0.32 + 0.54 * smootherstep(0.16, 0.85, gap))
+          : Math.min(0.06, dt * Math.max(0.56, gap * 5.6));
         smoothScrollP += clamp(rawStep, -maxStep, maxStep);
         if (Math.abs(targetScrollP - smoothScrollP) < 1e-4) {
           smoothScrollP = targetScrollP;
@@ -143,11 +154,13 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       const rect = canvas.getBoundingClientRect();
       rawPtr.x = e.clientX - rect.left;
       rawPtr.y = e.clientY - rect.top;
-      rawPtr.active = true;
+      rawPtr.active = e.pointerType !== "touch";
     };
 
     const onPointerLeave = () => {
       rawPtr.active = false;
+      prevPtr = null;
+      pointer.vx = pointer.vy = 0;
     };
 
     const onPointerDown = (e: PointerEvent) => {
@@ -173,6 +186,7 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       frame = { width: vw, height: vh };
       targetScrollP = getScrollProgress();
       portal.resize(frame);
+      if (reduced) renderFrame(0);
     };
     resize();
 
@@ -198,8 +212,16 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
       }
     };
 
+    const onMotionChange = () => {
+      reduced = motion.matches;
+      cancelAnimationFrame(raf);
+      renderFrame(0);
+      onVisibilityChange();
+    };
+    motion.addEventListener("change", onMotionChange);
     window.addEventListener("pointermove", onPointerMove, { passive: true });
-    window.addEventListener("pointerleave", onPointerLeave, { passive: true });
+    window.addEventListener("blur", onPointerLeave);
+    document.documentElement.addEventListener("pointerleave", onPointerLeave, { passive: true });
     window.addEventListener("pointerdown", onPointerDown, { passive: true });
     window.addEventListener("scroll", onScroll, { passive: true });
     document.addEventListener("visibilitychange", onVisibilityChange);
@@ -213,8 +235,10 @@ export default function CanvasHero({ onScrollProgress }: CanvasHeroProps = {}) {
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
+      motion.removeEventListener("change", onMotionChange);
       window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerleave", onPointerLeave);
+      window.removeEventListener("blur", onPointerLeave);
+      document.documentElement.removeEventListener("pointerleave", onPointerLeave);
       window.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("scroll", onScroll);
       document.removeEventListener("visibilitychange", onVisibilityChange);

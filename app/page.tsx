@@ -2,16 +2,16 @@
 
 import type React from "react";
 import { useCallback, useRef, useState } from "react";
-import CanvasHero, {
-  SERVICE_MARKS,
-  serviceStage,
-  TRACK_END,
-} from "@/components/CanvasHero";
+import CanvasHero, { TRACK_END } from "@/components/CanvasHero";
+import { SERVICE_LANDINGS } from "@/components/canvas-hero/constants";
 import { clamp, smootherstep } from "@/components/canvas-hero/math";
-import EditorShowcase from "@/components/sections/EditorShowcase";
 import EditorialPanel from "@/components/sections/EditorialPanel";
 import Navbar from "@/components/sections/Navbar";
 import PresetSidebar from "@/components/sections/PresetSidebar";
+
+// Measured opacity crossovers in viewport heights. These are independent
+// of the card morphs and the seven button destinations.
+const SERVICE_CROSSOVERS = [10.135, 11.355, 12.615, 14.09, 15.91, 18.27];
 
 const SERVICES = [
   {
@@ -63,21 +63,16 @@ export default function Home() {
     }
   }, []);
 
-  const stage = serviceStage(scrollP);
-  const index = Math.floor(stage);
-  const cursor = clamp(
-    index + smootherstep(index === 0 ? 0.48 : 0.62, 0.92, stage - index),
+  const cursor = SERVICE_CROSSOVERS.reduce(
+    (position, center) => position + smootherstep(center - .065, center + .065, scrollP * 6),
     0,
-    SERVICES.length - 1,
   );
   const opening = 1 - smootherstep(0.015, 0.135, scrollP);
   const presetsVisible =
-    smootherstep(1.42, 1.52, scrollP) * (1 - smootherstep(2.81, 2.99, scrollP));
-  const sloganP = clamp((scrollP - 2.89) / 0.42, 0, 1);
-  const sloganOpacity =
-    smootherstep(2.89, 2.97, scrollP) * (1 - smootherstep(3.23, 3.31, scrollP));
-  const sloganX = 72 - sloganP * 180;
-  const editor = smootherstep(3.23, TRACK_END, scrollP);
+    smootherstep(1.395, 1.46, scrollP) * (1 - smootherstep(3.26, 3.34, scrollP));
+  const sloganP = clamp((scrollP - 3.27) / 0.35, 0, 1);
+  const sloganOpacity = smootherstep(3.27, 3.29, scrollP);
+  const sloganX = `calc(${100 * (1 - sloganP)}vw - ${100 * sloganP}%)`;
   const exit = smootherstep(1.015, 1.16, scrollP);
   const curtainP = smootherstep(0.62, 0.74, scrollP);
 
@@ -93,21 +88,18 @@ export default function Home() {
             key={service.id}
             id={service.id}
             className="absolute"
-            style={{ top: `${600 * SERVICE_MARKS[i]}dvh` }}
+            style={{ top: `${SERVICE_LANDINGS[i]}dvh` }}
           />
         ))}
-        <div className="sticky top-0 h-dvh w-full overflow-hidden">
-          <EditorShowcase editor={editor} />
-
+        <div className="story-viewport sticky top-0 h-dvh w-full overflow-clip">
           <div
             className="motion-stage absolute inset-0"
             style={
               {
                 "--sheet": curtainP * (1 - exit),
-                "--preview-inset": `${52 + 5.5 * smootherstep(0.18, 0.82, stage)}%`,
                 "--crop":
                   smootherstep(1.385, 1.5, scrollP) *
-                  (1 - smootherstep(2.83, 3.03, scrollP)),
+                  (1 - smootherstep(3.23, 3.37, scrollP)),
               } as React.CSSProperties
             }
           >
@@ -157,7 +149,7 @@ export default function Home() {
             className="final-line"
             style={{
               opacity: sloganOpacity,
-              transform: `translate3d(${sloganX.toFixed(2)}%, 0, 0)`,
+              transform: `translate3d(${sloganX}, 0, 0)`,
             }}
           >
             Outrank competitors. Automate the (busywork) away.

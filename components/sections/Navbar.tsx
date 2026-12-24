@@ -56,7 +56,8 @@ export default function Navbar() {
       const delta = y - lastScrollYRef.current;
       lastScrollYRef.current = y;
 
-      if (y < 24 || navHoverRef.current) {
+      const inServices = y >= 8 * window.innerHeight && y <= 19 * window.innerHeight;
+      if (inServices || y < 24 || navHoverRef.current) {
         setNavVisible(true);
       } else if (delta > 4) {
         setNavVisible(false);

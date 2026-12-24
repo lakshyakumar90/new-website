@@ -5,6 +5,9 @@ import {
   FEED_INTERVAL,
   FEED_START,
   SLOT_ANGLE,
+  ROLL_STEP,
+  ROLL_ARC,
+  ROLL_RADIUS,
 } from "./constants";
 import {
   clamp,
@@ -13,6 +16,7 @@ import {
   quatFromEulerXYZ,
   quatFromRotVec,
   rotateByQuat,
+  smootherstep,
   smoothstep,
 } from "./math";
 import type { Quat, Vec3 } from "./types";
@@ -39,7 +43,7 @@ export function presetPose(kind: number, i: number, t: number) {
         -1.22 +
         (SLOT_ANGLE * (p - join - easedTime)) / FEED_INTERVAL +
         (0.58 * easedTime) / CATEGORY_STEP;
-      const tilt = quatFromRotVec([0.163, 0, 0.135]);
+      const tilt = quatFromRotVec([0.18, 0, 0.145]);
       const radius = isTucked ? 0.40 : 0.433;
       const at = rotateByQuat(tilt, [
         radius * Math.sin(angle),
@@ -48,7 +52,7 @@ export function presetPose(kind: number, i: number, t: number) {
       ]);
       return pose(
         ...at,
-        isTucked ? 0.197 : 0.219,
+        isTucked ? 0.18 : 0.205,
         mulQuat(tilt, quatFromRotVec([0, angle, 0])),
       );
     }
@@ -60,12 +64,12 @@ export function presetPose(kind: number, i: number, t: number) {
       const idx = inner ? i - 12 : i;
       const base = (-idx * 2 * Math.PI) / (inner ? 8 : 12);
       const angle = base + (inner ? 0.15 - t * 0.504 : 0.67 + t * 0.504);
-      const radius = inner ? 0.205 : 0.418;
+      const radius = inner ? 0.218 : 0.405;
       return pose(
         radius * Math.sin(angle),
         -radius * Math.cos(angle),
         (inner ? -0.18 : 0.08) - idx * 0.006,
-        inner ? 0.168 : 0.204,
+        inner ? 0.174 : 0.19,
         quatFromEulerXYZ(0, 0, angle - Math.PI + (inner ? 0.24 : 0.085)),
       );
     }
@@ -78,13 +82,13 @@ export function presetPose(kind: number, i: number, t: number) {
       // 3) Zoom back in as Web Dev (i = 2) locks dead-center (x = 0, y = 0) for the Rolls handoff.
       const col = (i % 4) - 1;
       const row = Math.floor(i / 4);
-      const pan = smoothstep(0.14, 0.74, t);
-      const unzoom = smoothstep(0.10, 0.44, t) * (1 - smoothstep(0.66, 0.94, t));
+      const pan = smoothstep(0.38, 0.88, t);
+      const unzoom = smoothstep(0.38, 0.60, t) * (1 - smoothstep(0.67, 0.9, t));
       const zoom = lerp(1.14, 0.72, unzoom);
-      const pitchX = lerp(0.785, 0.88, unzoom) * zoom;
-      const pitchY = lerp(1.018, 1.12, unzoom) * zoom;
+      const pitchX = lerp(0.86, 0.93, unzoom) * zoom;
+      const pitchY = lerp(1.10, 1.16, unzoom) * zoom;
       // Right column (col = +1, Web Dev at row 0) glides monotonically from top-right (+0.68)
-      // directly to dead-center (0, 0) by t = 0.74, then zooms cleanly in place to fit.
+      // directly to dead-center (0, 0) by t = 0.88, then zooms cleanly in place to fit.
       const colShiftY = col % 2 === 0 ? -0.42 * pan : lerp(-0.32, -1.0, pan);
       const isWebDev = i === 2;
       const webDevLift = smoothstep(0.18, 0.48, t) * (1 - smoothstep(0.68, 0.92, t));
@@ -98,97 +102,107 @@ export function presetPose(kind: number, i: number, t: number) {
     }
 
     case 3: {
-      // Web Dev -> E-Commerce Rolls: 4-card 3D rotating drum (i = 4..7) spaced by PI/2.
-      // Arc = 1.24 / 0.86 = 1.442 rad, leaving a crisp 0.129 rad gap between adjacent cards
-      // where the curved back-side cards on the far side of the drum are cleanly visible.
-      const progress = smoothstep(0.10, 0.66, t);
-      const rollStep = Math.PI / 2;
-      const radius = 0.86;
-      const angle = (4 + progress - i) * rollStep;
-      const height = i >= 4 && i <= 7 ? 1.24 : 0;
+      // Moving the centers and bending the meshes through the same arc keeps
+      // the seam at a constant angle as the next sheet comes around.
+      // Center Web Dev at turn=0 and E-Commerce at turn=1 so each fills the drum.
+      const turn = smoothstep(0.12, 0.73, t);
+      const angle = (4 + turn - i) * ROLL_STEP;
       return pose(
         0,
-        radius * Math.sin(angle),
-        radius * (Math.cos(angle) - 1),
-        height,
+        ROLL_RADIUS * Math.sin(angle),
+        ROLL_RADIUS * (Math.cos(angle) - 1),
+        i === 4 || i === 5 ? ROLL_RADIUS * ROLL_ARC : 0,
         quatFromRotVec([-angle, 0, 0]),
       );
     }
 
     case 4: {
-      // Premotio-matched 3D Fields: calm 3D cylindrical cloud orbiting around Y-axis.
-      // Front hemisphere drifts left -> right (left side approaches & grows bigger;
-      // right side recedes & shrinks smaller); back hemisphere drifts right -> left behind.
-      const orbit = smoothstep(0.04, 1, t) * 1.45;
-      if (i === 0) {
-        // E-Commerce hero starts dead-center in front (h = 0.42) and joins the smooth orbit right.
-        const theta = orbit;
-        const r = 0.42;
-        const x = r * Math.sin(theta);
-        const z = r * Math.cos(theta);
-        const depthNorm = clamp((z + 0.42) / 0.84, 0, 1);
-        const h = lerp(0.16, 0.42, Math.pow(depthNorm, 1.25));
-        return pose(x, -0.04 * Math.sin(theta), z + 0.08, h);
-      }
-      // Low-discrepancy Halton base-3 for even, non-clumping vertical distribution
-      let n = i;
-      let f = 1 / 3;
-      let halton3 = 0;
-      while (n > 0) {
-        halton3 += f * (n % 3);
-        n = Math.floor(n / 3);
-        f /= 3;
-      }
-      const ySigned = halton3 * 2 - 1; // [-1, 1] well-separated vertically
-
-      if (i <= 11) {
-        // Inner / midground 3D orbital cluster (11 unique service cards, strictly separated in Z)
-        const theta0 = (i / 12) * Math.PI * 2;
-        const theta = theta0 + orbit;
-        const r = 0.36 + (i % 3) * 0.07;
-        const x = r * Math.sin(theta);
-        const y = ySigned * 0.33;
-        const z = r * Math.cos(theta) - (i % 4) * 0.018;
-        const depthNorm = clamp((z + 0.56) / 1.06, 0, 1);
-        const h = lerp(0.11, 0.38, Math.pow(depthNorm, 1.35));
+      // E-Commerce — Fields: strictly fixed, non-crossing Z planes for all 12 core cards.
+      // Social Media (i=1) sits on the frontmost fixed plane (z=0.36), starting visibly BELOW
+      // E-Commerce (i=0, z=0.28) and gliding smoothly upward in front of it.
+      const flow = smoothstep(0.0, 1.0, t);
+      if (i < 12) {
+        // [baseX, baseY, fixedZ, hBase, dx, dy]
+        const cluster: [number, number, number, number, number, number][] = [
+          [0.0, 0.02, 0.28, 0.38, 0.0, -0.01], // 0: E-Commerce (center anchor, z=0.28)
+          [0.14, -0.22, 0.36, 0.23, -0.10, 0.20], // 1: Social Media (frontmost z=0.36, rises from below)
+          [-0.14, 0.06, 0.20, 0.31, 0.03, -0.02], // 2: PPC & Ads
+          [0.14, -0.14, 0.14, 0.26, -0.035, 0.025], // 3: UI/UX
+          [-0.08, -0.17, 0.08, 0.25, 0.028, 0.02], // 4: Mobile Apps
+          [0.04, 0.19, 0.02, 0.28, -0.02, -0.03], // 5: Web Apps
+          [-0.18, -0.08, -0.04, 0.24, 0.032, 0.018], // 6: Data & BI
+          [0.19, 0.12, -0.10, 0.23, -0.028, -0.022], // 7: AI SEO
+          [-0.12, 0.19, -0.16, 0.26, 0.022, -0.025], // 8: SEO
+          [0.11, -0.21, -0.22, 0.22, -0.02, 0.028], // 9: Local SEO
+          [-0.03, 0.12, -0.28, 0.27, 0.018, -0.018], // 10: AI Agents
+          [0.01, -0.09, -0.34, 0.29, -0.015, 0.02], // 11: Web Dev
+        ];
+        const [bx, by, z, hb, dx, dy] = cluster[i]!;
+        const x = bx + dx * flow;
+        const y = by + dy * flow;
+        const h =
+          i === 0
+            ? lerp(hb, 0.37, flow)
+            : i === 1
+              ? lerp(0.23, 0.34, flow)
+              : hb;
         return pose(x, y, z, h);
       }
-
-      // Outer distant periphery (14 small cards) orbiting calmly on a wider, deeper cylinder
+      // Outer periphery ring strictly outside the central hero cluster.
       const idx = i - 12;
-      const theta = (idx / 14) * Math.PI * 2 + orbit * 0.55 + 0.42;
-      const r = 0.62 + (idx % 3) * 0.08;
-      const x = r * Math.sin(theta) * 0.74;
-      const y = ySigned * 0.56;
-      const z = -0.78 + 0.32 * Math.cos(theta);
-      const h = lerp(0.055, 0.115, 0.5 + 0.5 * Math.cos(theta));
+      const golden = idx * 2.399963 + 0.4;
+      const baseR = 0.34 + (((idx * 37) % 100) / 100) * 0.22;
+      const r = baseR + 0.045 * flow;
+      const x = Math.cos(golden) * r * 1.08;
+      const y = Math.sin(golden) * r * 0.96;
+      const z = -0.65 - ((idx % 6) / 5) * 0.30;
+      const h = 0.045 + (((idx * 19) % 100) / 100) * 0.040;
       return pose(x, y, z, h);
     }
 
     case 5: {
-      // Social Media — Reveals: nested center-outward zoom stack matching Premotio 00:41-00:48.
-      const cycle = 1.35 * smoothstep(0.2, 0.69, t) + 0.96 * smoothstep(0.74, 1, t);
-      const age = cycle - i + 2.08;
-      if (age <= 0 || age >= 3.4) {
-        return pose(0, 0, 0.08 * i - 0.04 * cycle, 0);
+      // Social Media — Reveals: slow, consistent constant-speed 4-card nested zoom-through stack.
+      if (i < 4) {
+        const phase = t * 2.05 - i + 1.0;
+        if (phase < -0.88 || phase > 2.05) {
+          return pose(0, 0, -0.6, 0);
+        }
+        let h = 0;
+        if (phase < 1.0) {
+          const u = clamp((phase + 0.88) / 1.88, 0, 1);
+          h = 0.35 * smootherstep(0, 1, u) + 0.65 * u;
+        } else {
+          h = lerp(1.00, 1.03, smootherstep(1.0, 1.75, phase));
+        }
+        return pose(0, 0, 0.08 + i * 0.10, h);
       }
-      const grow = Math.pow(clamp(age / 1.35, 0, 1), 1.12);
-      const retire = 1 - smoothstep(2.85, 3.4, age);
-      const h = 1.19 * grow * retire;
-      const z = 0.09 * i - 0.04 * cycle;
-      return pose(0, 0, z, h);
+      return pose(0, 0, -0.68, 0);
     }
 
     default: {
-      // Equal time offsets let the tail follow the lead around the bend.
-      const phase = 0.09 + 2.98 * smoothstep(0.18, 0.78, t) - i * 0.39;
-      return pose(
-        0.355 * Math.cos(phase),
-        0.43 * Math.sin(phase),
-        0.3 - i * 0.045,
-        0.375 - i * 0.003,
-        quatFromEulerXYZ(0, 0, -0.04 * Math.cos(phase)),
-      );
+      // PPC & Ads — Trails: stationary C-arc stamp trail.
+      // Bottom cards (0..5) sit in place and fade away while top cards (6..11) appear
+      // one by one from right to left across the top arc. Zero rotation.
+      const TRAIL_SPOTS: [number, number][] = [
+        [-0.27, -0.18], // 0
+        [-0.19, -0.22], // 1
+        [-0.09, -0.24], // 2
+        [0.02, -0.22], // 3
+        [0.13, -0.17], // 4
+        [0.22, -0.04], // 5: PPC & Ads (middle-right bend, handed off from Reveals)
+        [0.24, 0.11], // 6 (top right -> moving left)
+        [0.17, 0.21], // 7
+        [0.07, 0.25], // 8
+        [-0.04, 0.23], // 9
+        [-0.14, 0.16], // 10
+        [-0.22, 0.06], // 11: SEO (newest front-left card)
+      ];
+      if (i < 0 || i >= TRAIL_SPOTS.length) return pose(0, 0, -0.6, 0);
+      const [x, y] = TRAIL_SPOTS[i]!;
+      const head = lerp(5.0, 11.4, smoothstep(0.02, 0.96, t));
+      const appear = i <= 5 ? 1 : smoothstep(i - 0.55, i + 0.15, head);
+      if (appear <= 0.001) return pose(x, y, -0.20 + i * 0.05, 0);
+      return pose(x, y, -0.20 + i * 0.05, 0.31 * lerp(0.88, 1.0, appear));
     }
   }
 }

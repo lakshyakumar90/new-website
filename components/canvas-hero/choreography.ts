@@ -1,7 +1,9 @@
 import {
+  ROLL_ARC,
   CARD_ASPECT,
   CATEGORY_START,
   CATEGORY_STEP,
+  serviceField,
   serviceStage,
   FEED_DURATION,
   FEED_INTERVAL,
@@ -103,7 +105,7 @@ export function ringRotation(p: number) {
 }
 
 // Fraction of each service interval at which its outgoing transition begins.
-const TRANSITION_START = [0.65, 0.59, 0.78, 0.66, 0.68, 0.72] as const;
+const TRANSITION_START = [0.70, 0.54, 0.69, 0.66, 0.62, 0.74] as const;
 
 export class ScrollChoreography {
   public frozenCards: FrozenCard[] | null = null;
@@ -751,10 +753,14 @@ export class ScrollChoreography {
     const mix = current === next
       ? 0
       : smootherstep(TRANSITION_START[current], 1, localTime);
-    const portrait = vw < vh * 0.86;
-    const unit = portrait
-      ? Math.min(vw * 0.82, vh * 0.37)
-      : Math.min(vw * 0.40, vh * lerp(0.94, 0.80, current === 0 ? mix : 1));
+    const { fieldWidth, fieldHeight, centerX, centerY } = serviceField(vw, vh, window.innerWidth);
+    const portrait = vw < vh * .86; // The following editor uses an aspect-ratio breakpoint.
+    const unit = Math.min(fieldWidth * .94, fieldHeight * .8);
+    // Scale grid pitch with sheet height so enlarged sheets cannot overlap.
+    const serviceGridScale = Math.min(1.18, fieldWidth / (.85 * unit), fieldHeight * .84 / unit);
+    const revealHeight = Math.min(fieldHeight * .94, fieldWidth / .75);
+    const poseHeight = (kind: number, h: number) =>
+      h * (kind === 5 ? revealHeight : kind === 2 ? serviceGridScale * unit : unit);
     const rowTravel = smoothstep(0.79, 1.11, pScroll);
     const movingRows = pScroll > 0.79 && pScroll < 1.29;
     const trailingEdges = new Map<number, number>();
@@ -768,15 +774,21 @@ export class ScrollChoreography {
       }
     }
     const retreat = smootherstep(1.055, 1.29, pScroll);
-    // Let the field settle at both ends before handing off to the zoom stack.
-    const poseTime = current === 4
-      ? smoothstep(0.16, 0.62, localTime)
-      : clamp(localTime / (current === 6 ? 0.96 : 0.84), 0, 1);
+      // Let Fields reach its final drift as Reveals begins; let PPC & Ads hit inner crown right as Trails starts.
+      const poseTime = current === 4
+        ? smoothstep(0.0, 0.68, localTime)
+        : current === 5
+          ? clamp(localTime / 0.80, 0, 1)
+          : clamp(localTime / (current === 6 ? 0.94 : current === 2 ? 0.75 : 0.84), 0, 1);
     const gridsRollWeight = smootherstep(1.76, 1.94, stage) *
       (1 - smootherstep(3 + TRANSITION_START[3], 4, stage));
     const rollWeight = smootherstep(2 + TRANSITION_START[2], 3, stage) *
       (1 - smootherstep(3 + TRANSITION_START[3], 4, stage));
-    const aspect = lerp(lerp(CARD_ASPECT, 0.76, gridsRollWeight), 0.70, rollWeight);
+    const aspect = lerp(
+      CARD_ASPECT,
+      lerp(lerp(0.74, 0.72, gridsRollWeight), 0.64, rollWeight),
+      smootherstep(1.32, 1.5, pScroll) * (1 - smootherstep(3.39, 3.52, pScroll)),
+    );
 
     for (const c of this.frozenCards) {
       const uGather = smoothstep(
@@ -1012,10 +1024,11 @@ export class ScrollChoreography {
 
       const index = c.releaseIndex;
       const slot = c.previewSlot;
-      // Fold from back to front so the last trail remains visible over the fan.
-      const trailIndex = (c.picture - 6 + 12) % 12;
-      const delay = (7 - Math.min(7, trailIndex)) * 0.023;
-      const stack = smoothstep(2.855 + delay, 2.959 + delay, pScroll);
+      // Trails spot 0..11 (5=PPC & Ads at bend, 6..11 appear right-to-left across top, 11=SEO frontmost).
+      const trailSlot = (c.picture - 1 + 12) % 12;
+      const deckIndex = 11 - trailSlot;
+      const delay = (7 - Math.min(7, deckIndex)) * 0.022;
+      const stack = smoothstep(3.24 + delay, 3.37 + delay, pScroll);
       const lead = slot < 12;
       const start = FEED_START + slot * FEED_INTERVAL;
       const enter = lead
@@ -1053,66 +1066,51 @@ export class ScrollChoreography {
           lead && current === 0
             ? remaining - FEED_INTERVAL * Math.tanh(remaining / FEED_INTERVAL)
             : 0;
-        const GRIDS_SLOT_BY_PICTURE = [0, 6, 5, 2, 7, 4, 1, 3, 8, 9, 10, 11];
+        const GRIDS_SLOT_BY_PICTURE = [0, 7, 5, 2, 6, 4, 1, 3, 8, 9, 10, 11];
+        const REVEALS_SLOT_BY_PICTURE = [4, 5, 6, 7, 0, 1, 3, 8, 9, 2, 10, 11];
         const poseSlotFor = (kind: number) => {
           if (kind === 2 && slot === 16) return 5; // Top inner-ring AI Agents grows straight into hero center
           if (!lead || kind === 0 || kind === 1) return slot;
           if (kind === 2) return GRIDS_SLOT_BY_PICTURE[c.picture % 12];
           if (kind === 3) return (c.picture - 3 + 4 + 12) % 12;
           if (kind === 4) return (c.picture - 4 + 12) % 12;
-          if (kind === 5) return (c.picture - 5 + 2 + 12) % 12;
-          return trailIndex;
+          if (kind === 5) return REVEALS_SLOT_BY_PICTURE[c.picture % 12];
+          return trailSlot;
         };
-        // Slow, gradual Rings -> Grids breakout:
-        // 1) AI Agents (slot 16) rises smoothly and slowly in front (0.30..0.94).
-        // 2) Remaining ring cards stay intact in the circular ring while gently shrinking and
-        //    fading into the background screen (0.38..0.73).
-        // 3) Surrounding grid cards glide smoothly in from all 4 edges (left, right, top, bottom)
-        //    over 0.74..1.00 to frame AI Agents cleanly.
+        // Retire the two rings before reusing their slots for the grid.
         const breakout = current === 1;
-        const ringRetire = breakout ? smootherstep(0.34, 0.67, localTime) : 0;
-        const gridArrive = breakout ? smootherstep(0.68, 1.0, localTime) : 0;
-        const inRingPhase = breakout && slot !== 16 && localTime < 0.68;
-        const inGridSlideIn = breakout && slot !== 16 && localTime >= 0.68 && visible(next);
+        const ringRetire = breakout ? smootherstep(0.54, 0.76, localTime) : 0;
+        const gridArrive = breakout ? smootherstep(0.76, 1.0, localTime) : 0;
+        const inRingPhase = breakout && slot !== 16 && localTime < 0.76;
+        const inGridSlideIn = breakout && slot !== 16 && localTime >= 0.76 && visible(next);
         const gridsSlot = poseSlotFor(2);
         const gridsCol = (gridsSlot % 4) - 1;
         const gridsRow = Math.floor(gridsSlot / 4);
-        const gridsExitSide = current === 2 && next === 3 && gridsSlot !== 2;
+        const gridsExitSide = current === 2 && next === 3 && gridsSlot !== 2 && gridsSlot !== 6;
         const cardMix = breakout
           ? slot === 16
-            ? smootherstep(0.30, 0.94, localTime)
+            ? smootherstep(0.60, 0.98, localTime)
             : inRingPhase
               ? 0
               : 1
           : mix;
         if (breakout && slot !== 16) {
           if (inRingPhase) {
-            alpha *= 1 - smootherstep(0.42, 0.67, localTime);
+            alpha *= 1 - smootherstep(0.54, 0.75, localTime);
           } else {
-            alpha *= visible(next) ? smootherstep(0.68, 0.78, localTime) : 0;
+            alpha *= visible(next) ? smootherstep(0.76, 0.99, localTime) : 0;
           }
         }
         const rollSlot = lead ? poseSlotFor(3) : -1;
         const isRollWebDev = rollSlot === 4;
         const isRollEcom = rollSlot === 5;
-        const isRollBack = rollSlot === 6 || rollSlot === 7;
         const rollsToFields = current === 3 && next === 4 && mix > 0;
-        const fieldsBehindHero = rollsToFields && !isRollEcom;
-        // During Grids -> Rolls, only Web Dev sits in front; E-Commerce & back drum cards mount at stage >= 3.
-        // During Rolls -> Fields, only E-Commerce smoothly unbends in front while all other cards
-        // emerge cleanly behind it without clipping through the hero card.
-        const isActiveRollCard =
-          rollWeight > 0.01 &&
-          ((isRollWebDev && !rollsToFields) ||
-            (isRollEcom && current >= 3) ||
-            (isRollBack && current === 3 && !rollsToFields));
-        cardRollWeight = isActiveRollCard ? rollWeight : 0;
-        if (isActiveRollCard && rollWeight > 0.05) {
-          corner = -1;
-        }
-        if (current === 3 && !rollsToFields && isRollBack) {
-          alpha *= smoothstep(0.0, 0.14, localTime);
-        }
+        // Fade the top sliver before reusing its slot in the field.
+        const leavingRim = rollsToFields && isRollWebDev && mix < 0.18;
+        const fieldsBehindHero = rollsToFields && !isRollEcom && !leavingRim;
+        const onDrum = (isRollWebDev && !fieldsBehindHero) || (isRollEcom && (current === 2 || current === 3));
+        cardRollWeight = onDrum ? rollWeight : 0;
+        if (cardRollWeight > 0.05) corner = -1;
 
         if (gridsExitSide && mix > 0) {
           alpha *= 1 - smootherstep(0.42, 0.88, mix);
@@ -1125,56 +1123,69 @@ export class ScrollChoreography {
             : poseTime,
         );
         const b = presetPose(next, poseSlotFor(next), next === 1 ? stage - next : 0);
-        // Keep E-Commerce & back drum cards exiting cleanly during Grids -> Rolls instead of sweeping across Web Dev
-        if (current === 2 && next === 3 && (isRollEcom || isRollBack)) {
-          b.at = a.at;
-          b.q = a.q;
-          b.h = a.h;
+        const gridPose = current === 2 ? a : next === 2 ? b : null;
+        if (gridPose) {
+          gridPose.at[0] *= serviceGridScale;
+          gridPose.at[1] *= serviceGridScale;
         }
-        // During Rolls -> Fields, tuck emerging Fields cards strictly behind E-Commerce so they fan
-        // outward from behind its edges. Close inner cluster appears while hero finishes unzooming;
-        // distant outer cards wait until hero is small and stay softly atmospheric.
+        if (leavingRim) {
+          alpha *= 1 - smootherstep(0, 0.18, mix);
+          b.at = a.at;
+          b.h = a.h;
+          b.q = a.q;
+        }
+        // During Rolls -> Fields, keep E-Commerce un-curving smoothly in place while the other
+        // 11 core Fields cards peek cleanly from behind its edges with full opacity.
         const isFieldsHero = lead && poseSlotFor(4) === 0;
         if (fieldsBehindHero) {
-          const isCloseInner = b.at[2] > -0.18;
-          alpha *= isCloseInner
-            ? smootherstep(0.24, 0.64, mix)
-            : smootherstep(0.55, 0.96, mix);
-          a.at = [b.at[0] * 0.58, b.at[1] * 0.58, Math.min(b.at[2], 0.24) - 0.65];
+          const isOuter = slot >= 12;
+          alpha *= isOuter
+            ? smootherstep(0.45, 0.94, mix)
+            : smootherstep(0.18, 0.62, mix);
+          a.at = [b.at[0] * 0.35, b.at[1] * 0.35, b.at[2] - 0.5];
           a.q = b.q;
-          a.h = b.h * 0.68;
+          a.h = b.h * 0.72;
         }
-        // Atmospheric depth veil in Fields: farthest background cards stay softly pale and never
-        // overpower the crisp inner cluster around E-Commerce.
-        if (!isFieldsHero && (current === 4 || fieldsBehindHero)) {
+        // Keep core Fields cards (slot < 12) full-opacity and crisp; apply gentle atmospheric fade
+        // only to distant outer peripheral cards (slot >= 12).
+        if (slot >= 12 && (current === 4 || fieldsBehindHero)) {
           const fieldZ = current === 4 ? a.at[2] : b.at[2];
-          const depthNorm = clamp((fieldZ + 1.25) / 1.69, 0, 1);
-          const veil = lerp(0.18, 1.0, smoothstep(0.15, 0.72, depthNorm));
+          const depthNorm = clamp((fieldZ + 1.0) / 0.4, 0, 1);
+          const veil = lerp(0.42, 0.85, depthNorm);
           alpha *= current === 4 ? lerp(veil, 1.0, mix) : veil;
         }
-        // During Fields -> Reveals, push retiring Fields cards cleanly behind the rising Reveals poster
-        // and fade them out smoothly so no small field card sits on top of the growing front card.
-        if (current === 4 && next === 5 && (!visible(5) || b.h === 0)) {
-          b.at = [a.at[0] * 0.45, a.at[1] * 0.45, -0.75];
-          alpha *= 1 - smootherstep(0.12, 0.68, mix);
+        // During Fields -> Reveals, seq 0 (E-Commerce) and seq 1 (Social Media) grow straight from
+        // their Fields positions into (0, 0) outer/inner Reveal frames; all others shrink and fade behind.
+        const revealsSlot = poseSlotFor(5);
+        const isActiveReveal =
+          current === 4 &&
+          next === 5 &&
+          lead &&
+          (revealsSlot === 0 || revealsSlot === 1);
+        const retiringField = current === 4 && next === 5 && !isActiveReveal;
+        if (retiringField) {
+          a.at[2] = lerp(a.at[2], Math.min(a.at[2], -0.5), smootherstep(0.0, 0.3, mix));
+          b.at = [a.at[0] * 1.12, a.at[1] * 1.08, -0.68];
+          b.h = a.h * 0.82;
+          alpha *= 1 - smootherstep(0.15, 0.85, mix);
         }
-        // A sheet entering from zero area starts at its destination. Otherwise
-        // invisible grid and roller slots sweep across the foreground.
-        if (!a.h && current !== 5) a.at = b.at;
+        // During Reveals -> Trails, fade out older Reveal frames that belong to the upper (not-yet-appeared) arc.
+        if (current === 5 && next === 6 && trailSlot >= 6) {
+          alpha *= 1 - smootherstep(0.0, 0.55, mix);
+        }
+        // Bottom-arc trail cards (0..4) fan out smoothly from behind during Reveals -> Trails.
+        if (current === 5 && next === 6 && !a.h && trailSlot < 5) {
+          a.at = [b.at[0] * 0.4, b.at[1] * 0.4, -0.5];
+          alpha *= smootherstep(0.10, 0.78, mix);
+        } else if (!a.h) {
+          // A sheet entering from zero area starts at its destination. Otherwise
+          // invisible grid and roller slots sweep across the foreground.
+          a.at = b.at;
+        }
         if (!b.h && next !== 5) b.at = a.at;
 
-        const editor = smootherstep(3.23, TRACK_END, pScroll);
-        const fan = trailIndex - 3.5;
-        const stackH =
-          trailIndex < 8
-            ? lerp(
-                unit * 0.94,
-                portrait
-                  ? Math.min(vw * 0.28, vh * 0.19)
-                  : Math.min(vw * 0.155, vh * 0.255),
-                editor,
-              )
-            : 0;
+        const fan = deckIndex - 3.5;
+        const stackH = deckIndex < 8 ? unit * 0.94 : 0;
         const tuckedReveal =
           current === 0 && next === 1 && !visible(current) && visible(next);
         const startH = tuckedReveal
@@ -1188,19 +1199,21 @@ export class ScrollChoreography {
               ? lerp(1, 0.78, ringRetire)
               : 1
             : 1;
+        const endH = retiringField
+          ? poseHeight(current, b.h)
+          : visible(next)
+            ? poseHeight(next, b.h)
+            : 0;
         const height = lerp(
-          unit * lerp(startH, visible(next) ? b.h : 0, cardMix) * breakoutScale,
+          lerp(poseHeight(current, startH), endH, cardMix) * breakoutScale,
           stackH,
           stack,
         );
         previewSize = lerp(previewSize, height, enter);
         if (previewSize < 1) continue;
         const arc = Math.sin(enter * Math.PI);
-        const editorTargetX = portrait ? 0 : -vw * 0.242;
-        const editorTargetY = portrait ? vh * 0.185 : vh * 0.015;
-        const px = lerp(portrait ? 0 : vw * 0.2875, editorTargetX * editor, stack);
-        const py = lerp(portrait ? -vh * 0.235 : 0, editorTargetY * editor, stack);
-        const fanScale = lerp(1, 0.56, editor);
+        const px = lerp(centerX, 0, stack);
+        const py = lerp(centerY, 0, stack);
         // Slide-in offset from all 4 outer edges during breakout arrival, and slide-out on Rolls handoff
         const slideInX = inGridSlideIn
           ? (gridsCol < 0 ? -0.22 : gridsCol > 0 ? 0.22 : 0) * (1 - gridArrive)
@@ -1216,30 +1229,34 @@ export class ScrollChoreography {
           ? (gridsCol === 1 ? -0.58 : (gridsRow === 0 ? 0.22 : gridsRow === 2 ? -0.22 : 0)) *
             smootherstep(0.0, 0.85, mix)
           : 0;
+        const fanOffsetX = -fan * 0.036 * unit;
+        const fanOffsetY = -Math.abs(fan) * 0.012 * unit;
         worldAt[0] = lerp(
           worldAt[0],
           px +
-            unit *
-              lerp(
-                lerp(a.at[0], b.at[0], cardMix) + slideInX + slideOutX,
-                -fan * 0.038 * fanScale,
-                stack,
-              ),
+            lerp(
+              unit * (lerp(a.at[0], b.at[0], cardMix) + slideInX + slideOutX),
+              fanOffsetX,
+              stack,
+            ),
           enter,
         );
         worldAt[1] =
           lerp(
             worldAt[1],
             py +
-              unit *
-                lerp(
-                  lerp(a.at[1], b.at[1], cardMix) + slideInY + slideOutY,
-                  -Math.abs(fan) * 0.014 * fanScale,
-                  stack,
-                ),
+              lerp(
+                unit * (lerp(a.at[1], b.at[1], cardMix) + slideInY + slideOutY),
+                fanOffsetY,
+                stack,
+              ),
             enter,
           ) +
           arc * vh * (lead ? 0.16 : 0.18 + 0.19 * Math.sin(slot));
+        // Take the lower sheet around the rim instead of through the front face.
+        if (current === 2 && isRollEcom) {
+          worldAt[1] -= unit * 0.28 * Math.sin(Math.PI * mix);
+        }
         worldAt[2] = lerp(
           worldAt[2],
           lerp(
@@ -1253,16 +1270,17 @@ export class ScrollChoreography {
                 : inRingPhase
                   ? -115 * ringRetire
                   : 0),
-            -trailIndex * 11.2,
+            -deckIndex * 11.2,
             stack,
           ),
           enter,
         );
+        const stackRotZ = fan * 0.052;
         orientation = slerpQuat(
           q,
           slerpQuat(
             slerpQuat(a.q, b.q, cardMix),
-            quatFromRotVec([0, 0, fan * 0.055 * fanScale]),
+            quatFromRotVec([0, 0, stackRotZ]),
             stack,
           ),
           enter,
@@ -1277,16 +1295,23 @@ export class ScrollChoreography {
       const baseAxisVal =
         c.smooth.axis + wrapHalfPi(targetAxis - c.smooth.axis) * align;
       const finalBend =
-        lerp(baseBendVal, -0.52, carouselWeight) - Math.pow(cardRollWeight, 0.45) * aspect * 1.442;
+        lerp(baseBendVal * (1 - enter), -0.52, carouselWeight) * (1 - cardRollWeight) - cardRollWeight * aspect * ROLL_ARC;
       const finalAxis = lerp(
         lerp(baseAxisVal, 0, carouselWeight),
         Math.PI / 2,
         cardRollWeight,
       );
       const finalFlutter =
-        lerp(c.smooth.flutter, clampedFlutter, align) * (1 - carouselWeight);
+        lerp(c.smooth.flutter, clampedFlutter, align) * (1 - enter);
 
-      const trailFade = smoothstep(3, 9, trailIndex) * smootherstep(5.8, 6, stage) * (1 - stack);
+      const trailT = current === 6 ? poseTime : 0;
+      const trailHead = lerp(5.0, 11.4, smoothstep(0.02, 0.96, trailT));
+      const topAppear = trailSlot <= 5 ? 1 : smoothstep(trailSlot - 0.55, trailSlot + 0.15, trailHead);
+      const bottomTail = 1 - smoothstep(3.8, 7.6, trailHead - trailSlot);
+      const inTrailMask = smootherstep(5.85, 6.02, stage);
+      const trailAlpha = lerp(1, topAppear * bottomTail, inTrailMask);
+      const finalTrailAlpha =
+        deckIndex < 8 ? lerp(trailAlpha, 1, stack) : trailAlpha * (1 - stack);
       out.push({
         picture: c.picture,
         sheetId: index,
@@ -1300,13 +1325,13 @@ export class ScrollChoreography {
         size: previewSize,
         aspect,
         corner,
-        alpha: alpha * (1 - trailFade),
+        alpha: alpha * finalTrailAlpha,
         depth: worldAt[2] - 2 * FOCAL_V * smootherstep(0.08, 0.94, flight),
         flightDepth: uPeel,
         carouselLens:
           lead && current === 0
             ? (0.92 * enter ** 3 * (1 - mix)) / unit
-            : -0.145 * cardRollWeight,
+            : -0.39 * cardRollWeight,
         tube: [tubeToward, c.s, c.roll, keepTube ? size : 0],
         way: [
           Math.cos(c.angle),
@@ -1316,19 +1341,30 @@ export class ScrollChoreography {
         ],
       });
 
-      if (stage > 3 + TRANSITION_START[3] && stage < 5 && slot < 16) {
+      if (stage > 3 + TRANSITION_START[3] && stage < 5.05 && slot < 12) {
         const source = out[out.length - 1];
-        const field = current === 3 ? smootherstep(0.52, 1.0, mix) : 1 - mix;
-        if (field > 0.02) {
-          // Stratify the far layer across the pane. Different drift rates
-          // keep the small sheets from tracing a circular outline.
-          const seed = slot + 1;
-          const drift = Math.max(0, stage - 3.66) * 0.12;
-          const x = ((((slot % 4) + 0.5 + 0.30 * Math.sin(seed * 13)) / 4 - drift) % 1 + 1) % 1;
-          const y = ((Math.floor(slot / 4) + 0.5 + 0.30 * Math.cos(seed * 7.7)) / 4) % 1;
+        const field =
+          current === 3
+            ? smootherstep(0.42, 1, mix)
+            : current === 4
+              ? 1 - smootherstep(0.68, 1.0, localTime)
+              : 1 - smootherstep(0.0, 0.05, localTime);
+        // Each lead supplies 3 distant copies placed strictly in the outer perimeter ring
+        // so the central Fields hero cluster stays razor-clean and uncluttered.
+        for (let layer = 0; layer < 3 && field > 0.01; layer++) {
+          const id = layer * 12 + slot;
+          const phase = id * 2.399963 + 0.25;
+          const drift = (stage - 3.66) * (0.04 + layer * 0.018);
+          const ringR = 0.38 + ((id * 43) % 100) / 100 * 0.16;
+          const ang = phase + drift * (layer % 2 === 0 ? 1 : -1);
+          const pxOff = Math.cos(ang) * ringR * fieldWidth;
+          const pyOff = Math.sin(ang) * ringR * fieldHeight * 0.92;
+          const edge = smoothstep(0, 0.05, 0.5 - Math.abs(pxOff / Math.max(1, fieldWidth)));
+          const depth = 0.5 + 0.5 * Math.sin(phase * 3.7);
           out.push({
             ...source,
-            sheetId: 1000 + slot,
+            sheetId: 1000 + id,
+            picture: (source.picture + layer * 5 + 3) % 12,
             q: [0, 0, 0, 1],
             bend: 0,
             axis: 0,
@@ -1336,13 +1372,13 @@ export class ScrollChoreography {
             corner: 0,
             carouselLens: 0,
             worldAt: [
-              (portrait ? 0 : vw * 0.2875) + (x - 0.5) * vw * (portrait ? 0.94 : 0.42),
-              (portrait ? -vh * 0.235 : 0) + (y - 0.5) * vh * (portrait ? 0.48 : 1.02),
-              -530,
+              centerX + pxOff,
+              centerY + pyOff,
+              -560 - layer * 40,
             ],
-            size: unit * (0.032 + (slot % 4) * 0.012) * field,
-            depth: -530 - 2 * FOCAL_V,
-            alpha: (0.14 + 0.045 * (slot % 4)) * field,
+            size: unit * (0.028 + 0.036 * depth),
+            depth: -560 - layer * 40 - 2 * FOCAL_V,
+            alpha: (0.28 + 0.34 * depth) * field * edge,
           });
         }
       }

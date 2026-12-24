@@ -1,5 +1,6 @@
 "use client";
 
+import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { clamp, smootherstep } from "@/components/canvas-hero/math";
 
 export type ServiceNavItem = {
@@ -20,78 +21,77 @@ export default function PresetSidebar({
   presetsVisible: number;
 }) {
   const activeIdx = clamp(Math.round(cursor), 0, categories.length - 1);
-  const activeSummary = categories[activeIdx]?.summary ?? "";
-  const captionReveal = smootherstep(1.48, 1.56, scrollP);
+  const nav = useRef<HTMLElement>(null);
 
+  // Reserve space for the arrow even before the label becomes active.
+  useLayoutEffect(() => {
+    const list = nav.current;
+    if (!list) return;
+    const fit = () => {
+      const width = list.clientWidth - parseFloat(getComputedStyle(list).fontSize);
+      list.querySelectorAll<HTMLElement>(".preset-label").forEach(label => {
+        label.style.setProperty("--fit", String(Math.min(1, width / Math.max(1, label.offsetWidth))));
+      });
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(list);
+    list.querySelectorAll(".preset-label").forEach(label => observer.observe(label));
+    fit();
+    return () => observer.disconnect();
+  }, []);
+
+  const select = (id: string) => {
+    const target = document.getElementById(id);
+    if (!target) return;
+    if (location.hash) history.replaceState(history.state, "", location.pathname + location.search);
+    window.scrollTo({ top: target.getBoundingClientRect().top + window.scrollY, behavior: "instant" });
+  };
+  const arrow = smootherstep(1.406, 1.465, scrollP) * (1 - smootherstep(3.248, 3.315, scrollP));
   return (
     <section
       className="presets"
       aria-label="Ophanim Technologies services"
       inert={presetsVisible < 0.5}
       style={{
-        opacity: presetsVisible,
+        "--cursor": cursor,
         visibility: presetsVisible === 0 ? "hidden" : "visible",
-      }}
+      } as CSSProperties}
     >
-      <div
-        className="flex flex-col items-start"
-        style={{ transform: `translateY(${(3 - cursor) * 0.31}em)` }}
-      >
-        <nav aria-label="Core services">
-          <span
-            aria-hidden="true"
-            className="preset-arrow"
-            style={{
-              top: `${(cursor / categories.length) * 100}%`,
-              opacity: smootherstep(1.44, 1.52, scrollP),
-            }}
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.4"
-              strokeLinecap="square"
-              strokeLinejoin="miter"
+      <nav ref={nav} aria-label="Core services">
+        <span aria-hidden="true" className="preset-arrow">
+          <span style={{ opacity: arrow, transform: `translateY(${110 * (1 - arrow)}%)` }}>→</span>
+        </span>
+        {categories.map(({ label, id, summary }, i) => {
+          const d = Math.abs(i - cursor);
+          const reveal = smootherstep(1.395 + i * .009, 1.46 + i * .009, scrollP)
+            * (1 - smootherstep(3.214 + i * .006, 3.285 + i * .006, scrollP));
+          const offset = 1 - smootherstep(0, 1, d);
+          return (
+            <button
+              type="button"
+              key={id}
+              aria-current={activeIdx === i ? "step" : undefined}
+              aria-describedby={id + "-description"}
+              onClick={() => select(id)}
+              onFocus={event => {
+                const rect = event.currentTarget.getBoundingClientRect();
+                const top = nav.current?.parentElement?.getBoundingClientRect().top ?? 0;
+                if (event.currentTarget.matches(":focus-visible") &&
+                    (rect.top < top || rect.bottom > window.innerHeight)) select(id);
+              }}
+              style={{ opacity: d <= 1 ? 1 - .4 * d : .7 - .1 * d }}
             >
-              <path d="M3 12h16" />
-              <path d="M13 6l6 6-6 6" />
-            </svg>
-          </span>
-          {categories.map((item, i) => {
-            const distance = Math.abs(i - cursor);
-            const itemReveal = smootherstep(
-              1.42 + i * 0.013,
-              1.5 + i * 0.013,
-              scrollP,
-            );
-            const activeOpacity = Math.max(
-              0.22,
-              1 - 0.37 * Math.sqrt(distance),
-            );
-            return (
-              <a
-                key={item.id}
-                href={`#${item.id}`}
-                aria-current={activeIdx === i ? "step" : undefined}
-                style={{
-                  opacity: activeOpacity * itemReveal,
-                  transform: `translate3d(${(0.95 * (1 - smootherstep(0, 1, distance))).toFixed(3)}em, ${((1 - itemReveal) * 24).toFixed(1)}%, 0)`,
-                }}
-              >
-                {item.label}
-              </a>
-            );
-          })}
-        </nav>
-
-        <p
-          className="mt-5 max-w-[34ch] text-[clamp(12px,1.05vw,15px)] font-medium leading-[1.4] tracking-[-0.01em] text-[#52525b] transition-opacity duration-200"
-          style={{ opacity: captionReveal }}
-        >
-          {activeSummary}
-        </p>
-      </div>
+              <span className="preset-mask">
+                <span className="preset-label" style={{
+                  transform: `translate(${offset}em, ${110 * (1 - reveal)}%) scaleX(var(--fit, 1))`,
+                  opacity: reveal,
+                }}>{label}</span>
+              </span>
+              <span id={id + "-description"} aria-hidden="true" className="sr-only">{summary}</span>
+            </button>
+          );
+        })}
+      </nav>
     </section>
   );
 }
