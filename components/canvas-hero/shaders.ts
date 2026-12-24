@@ -106,7 +106,7 @@ void main() {
   float tableW = max(0.2, 1.0 - (world.z + 300.0) * uGridLens.y);
   // Project every corner about the carousel's own optical centre.
   float carouselShift = uCarouselLens.z < 0.0
-    ? pow(clamp((1.0 - normal.z) / 0.305, 0.0, 1.0), 3.0) * (-uCarouselLens.z)
+    ? pow(clamp(1.0 - abs(normal.z), 0.0, 1.0), 2.4) * (-uCarouselLens.z)
     : -world.z * uCarouselLens.z;
   tableW = max(0.2, tableW + carouselShift);
   float clipW = mix(camZ, ${FOCAL_V.toFixed(1)} * tableW, uFlightDepth);
@@ -168,10 +168,15 @@ void main() {
   vec2 uv = vUv;
   vec3 n = normalize(vNormal);
   float rollClip = 1.0;
+  float backShade = 1.0;
   if (uCorner < -0.5) {
-    if (!gl_FrontFacing || n.z <= 0.695) discard;
-    float nfw = ${isWebGL2 || hasDerivatives ? "max(fwidth(n.z), 1e-4)" : "0.002"};
-    rollClip = smoothstep(0.695, 0.695 + 1.4 * nfw, n.z);
+    float an = abs(n.z);
+    if (an <= 0.06) discard;
+    float nfw = ${isWebGL2 || hasDerivatives ? "max(fwidth(an), 1e-4)" : "0.004"};
+    rollClip = smoothstep(0.06, 0.06 + 2.0 * nfw, an);
+    if (!gl_FrontFacing) {
+      backShade = 0.80;
+    }
   }
   if (!gl_FrontFacing) {
     uv.x = 1.0 - uv.x;
@@ -187,7 +192,7 @@ ${edgeCode}
 
   float a = aa * uAlpha * rollClip;
   if (a < 0.004) discard;
-  ${outName} = vec4(col.rgb * rimShade * dim * a, a);
+  ${outName} = vec4(col.rgb * rimShade * dim * backShade * a, a);
 }
 `;
 }

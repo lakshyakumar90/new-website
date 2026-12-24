@@ -1003,9 +1003,7 @@ export class ScrollChoreography {
           smootherstep(0.05, 0.95, uPeel),
         ) *
         (1 - 0.12 * peelArc);
-      const sharpPoster =
-        smootherstep(1.76, 1.94, stage) * (1 - smootherstep(3.82, 4.0, stage));
-      let corner = lerp(0.038, 0.046, uPeel) * (1 - sharpPoster);
+      let corner = lerp(0.038, 0.046, uPeel);
       let cardRollWeight = 0;
       let alpha = c.isFill && uGather === 0 ? 0 : 1;
 
@@ -1023,14 +1021,16 @@ export class ScrollChoreography {
       const enter = lead
         ? smootherstep(start, start + FEED_DURATION, pScroll)
         : smootherstep(1.32, CATEGORY_START, pScroll);
+      // Pointed 90-degree poster corners across all 7 services once cards enter the showcase.
+      corner *= 1 - enter;
       const sink = lead
         ? smootherstep(1.15, 1.37, pScroll) * (1 - enter)
         : retreat;
       const sheetScale = 1 - (lead ? 0.12 : 0.68) * sink;
       const visible = (kind: number) => {
-        if (kind === 1) return slot < 26;
+        if (kind === 1) return slot < 20;
         if (kind === 2) return (slot < 12 && slot !== 10) || slot === 16;
-        if (kind === 4) return slot < 48;
+        if (kind === 4) return slot < 26;
         return slot < 12;
       };
       if (sink > 0) {
@@ -1095,15 +1095,25 @@ export class ScrollChoreography {
         const rollSlot = lead ? poseSlotFor(3) : -1;
         const isRollWebDev = rollSlot === 4;
         const isRollEcom = rollSlot === 5;
-        // During Grids -> Rolls, E-Commerce exits cleanly with the other side cards and only
-        // mounts behind the bottom cylinder horizon once Rolls starts (stage >= 3), avoiding sweep/flash.
+        const isRollBack = rollSlot === 6 || rollSlot === 7;
+        const rollsToFields = current === 3 && next === 4 && mix > 0;
+        const fieldsBehindHero = rollsToFields && !isRollEcom;
+        // During Grids -> Rolls, only Web Dev sits in front; E-Commerce & back drum cards mount at stage >= 3.
+        // During Rolls -> Fields, only E-Commerce smoothly unbends in front while all other cards
+        // emerge cleanly behind it without clipping through the hero card.
         const isActiveRollCard =
           rollWeight > 0.01 &&
-          (isRollWebDev || (isRollEcom && current >= 3));
+          ((isRollWebDev && !rollsToFields) ||
+            (isRollEcom && current >= 3) ||
+            (isRollBack && current === 3 && !rollsToFields));
         cardRollWeight = isActiveRollCard ? rollWeight : 0;
         if (isActiveRollCard && rollWeight > 0.05) {
           corner = -1;
         }
+        if (current === 3 && !rollsToFields && isRollBack) {
+          alpha *= smoothstep(0.0, 0.14, localTime);
+        }
+
         if (gridsExitSide && mix > 0) {
           alpha *= 1 - smootherstep(0.42, 0.88, mix);
         }
@@ -1115,11 +1125,38 @@ export class ScrollChoreography {
             : poseTime,
         );
         const b = presetPose(next, poseSlotFor(next), next === 1 ? stage - next : 0);
-        // Keep E-Commerce exiting cleanly to the right during Grids -> Rolls instead of sweeping across Web Dev
-        if (current === 2 && next === 3 && isRollEcom) {
+        // Keep E-Commerce & back drum cards exiting cleanly during Grids -> Rolls instead of sweeping across Web Dev
+        if (current === 2 && next === 3 && (isRollEcom || isRollBack)) {
           b.at = a.at;
           b.q = a.q;
           b.h = a.h;
+        }
+        // During Rolls -> Fields, tuck emerging Fields cards strictly behind E-Commerce so they fan
+        // outward from behind its edges. Close inner cluster appears while hero finishes unzooming;
+        // distant outer cards wait until hero is small and stay softly atmospheric.
+        const isFieldsHero = lead && poseSlotFor(4) === 0;
+        if (fieldsBehindHero) {
+          const isCloseInner = b.at[2] > -0.18;
+          alpha *= isCloseInner
+            ? smootherstep(0.24, 0.64, mix)
+            : smootherstep(0.55, 0.96, mix);
+          a.at = [b.at[0] * 0.58, b.at[1] * 0.58, Math.min(b.at[2], 0.24) - 0.65];
+          a.q = b.q;
+          a.h = b.h * 0.68;
+        }
+        // Atmospheric depth veil in Fields: farthest background cards stay softly pale and never
+        // overpower the crisp inner cluster around E-Commerce.
+        if (!isFieldsHero && (current === 4 || fieldsBehindHero)) {
+          const fieldZ = current === 4 ? a.at[2] : b.at[2];
+          const depthNorm = clamp((fieldZ + 1.25) / 1.69, 0, 1);
+          const veil = lerp(0.18, 1.0, smoothstep(0.15, 0.72, depthNorm));
+          alpha *= current === 4 ? lerp(veil, 1.0, mix) : veil;
+        }
+        // During Fields -> Reveals, push retiring Fields cards cleanly behind the rising Reveals poster
+        // and fade them out smoothly so no small field card sits on top of the growing front card.
+        if (current === 4 && next === 5 && (!visible(5) || b.h === 0)) {
+          b.at = [a.at[0] * 0.45, a.at[1] * 0.45, -0.75];
+          alpha *= 1 - smootherstep(0.12, 0.68, mix);
         }
         // A sheet entering from zero area starts at its destination. Otherwise
         // invisible grid and roller slots sweep across the foreground.
@@ -1207,7 +1244,7 @@ export class ScrollChoreography {
           worldAt[2],
           lerp(
             lerp(
-              (current === 0 || current === 3 ? unit : 320) * a.at[2] - (tuckedReveal ? 56 * (1 - cardMix) : 0),
+              (current === 0 || (current === 3 && !fieldsBehindHero) ? unit : 320) * a.at[2] - (tuckedReveal ? 56 * (1 - cardMix) : 0),
               (next === 3 ? unit : 320) * b.at[2],
               cardMix,
             ) +
@@ -1240,7 +1277,7 @@ export class ScrollChoreography {
       const baseAxisVal =
         c.smooth.axis + wrapHalfPi(targetAxis - c.smooth.axis) * align;
       const finalBend =
-        lerp(baseBendVal, -0.52, carouselWeight) - cardRollWeight * aspect * 1.50;
+        lerp(baseBendVal, -0.52, carouselWeight) - Math.pow(cardRollWeight, 0.45) * aspect * 1.442;
       const finalAxis = lerp(
         lerp(baseAxisVal, 0, carouselWeight),
         Math.PI / 2,
@@ -1279,15 +1316,16 @@ export class ScrollChoreography {
         ],
       });
 
-      if (stage > 3 + TRANSITION_START[3] && stage < 5 && slot < 36) {
+      if (stage > 3 + TRANSITION_START[3] && stage < 5 && slot < 16) {
         const source = out[out.length - 1];
-        const field = current === 3 ? mix : 1 - mix;
+        const field = current === 3 ? smootherstep(0.52, 1.0, mix) : 1 - mix;
         if (field > 0.02) {
           // Stratify the far layer across the pane. Different drift rates
           // keep the small sheets from tracing a circular outline.
           const seed = slot + 1;
-          const x = ((slot % 6) + 0.5 + 0.32 * Math.sin(seed * 13 + stage)) / 6;
-          const y = (Math.floor(slot / 6) + 0.5 + 0.41 * Math.cos(seed * 7.7 + stage * 2)) / 6;
+          const drift = Math.max(0, stage - 3.66) * 0.12;
+          const x = ((((slot % 4) + 0.5 + 0.30 * Math.sin(seed * 13)) / 4 - drift) % 1 + 1) % 1;
+          const y = ((Math.floor(slot / 4) + 0.5 + 0.30 * Math.cos(seed * 7.7)) / 4) % 1;
           out.push({
             ...source,
             sheetId: 1000 + slot,
@@ -1295,7 +1333,7 @@ export class ScrollChoreography {
             bend: 0,
             axis: 0,
             flutter: 0,
-            corner: 0.04,
+            corner: 0,
             carouselLens: 0,
             worldAt: [
               (portrait ? 0 : vw * 0.2875) + (x - 0.5) * vw * (portrait ? 0.94 : 0.42),
@@ -1304,7 +1342,7 @@ export class ScrollChoreography {
             ],
             size: unit * (0.032 + (slot % 4) * 0.012) * field,
             depth: -530 - 2 * FOCAL_V,
-            alpha: (0.22 + 0.07 * (slot % 5)) * field,
+            alpha: (0.14 + 0.045 * (slot % 4)) * field,
           });
         }
       }

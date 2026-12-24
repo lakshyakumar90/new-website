@@ -28,9 +28,7 @@ export function presetPose(kind: number, i: number, t: number) {
       // behind their parent carousel card so they peel smoothly out from behind into Rings.
       const isTucked = i >= 12;
       // Start each new sheet behind the closest lead to its radial slot.
-      const parentIdx = i >= 22
-        ? 2 + 3 * (i - 22)
-        : isTucked ? Math.round(1.4 + (i - 12) * 1.2) % 12 : i;
+      const parentIdx = isTucked ? Math.round((i - 12) * 1.5) % 12 : i;
       const p = CATEGORY_START + t * CATEGORY_STEP;
       const join = FEED_START + FEED_DURATION + parentIdx * FEED_INTERVAL;
       const lastJoin = FEED_START + FEED_DURATION + 11 * FEED_INTERVAL;
@@ -56,18 +54,18 @@ export function presetPose(kind: number, i: number, t: number) {
     }
 
     case 1: {
-      // Local SEO — Rings: 16 fuller outer cards + 10 inner cards matching Premotio's
-      // clean radial symmetry and crisp white center hole.
-      const inner = i >= 12 && i < 22;
-      const idx = inner ? i - 12 : i < 12 ? i + Math.floor(i / 3) : 3 + 4 * (i - 22);
-      const base = -idx * 2 * Math.PI / (inner ? 10 : 16);
-      const angle = base + (inner ? -0.275 - t * 0.504 : 0.67 + t * 0.504);
-      const radius = inner ? 0.202 : 0.418;
+      // Local SEO — Rings: 12 unique outer cards + 8 inner cards for airy radial symmetry
+      // and a crisp white center hole.
+      const inner = i >= 12 && i < 20;
+      const idx = inner ? i - 12 : i;
+      const base = (-idx * 2 * Math.PI) / (inner ? 8 : 12);
+      const angle = base + (inner ? 0.15 - t * 0.504 : 0.67 + t * 0.504);
+      const radius = inner ? 0.205 : 0.418;
       return pose(
         radius * Math.sin(angle),
         -radius * Math.cos(angle),
         (inner ? -0.18 : 0.08) - idx * 0.006,
-        inner ? 0.164 : 0.196,
+        inner ? 0.168 : 0.204,
         quatFromEulerXYZ(0, 0, angle - Math.PI + (inner ? 0.24 : 0.085)),
       );
     }
@@ -100,15 +98,14 @@ export function presetPose(kind: number, i: number, t: number) {
     }
 
     case 3: {
-      // Web Dev -> E-Commerce Rolls: 2-card portrait cylinder (only i=4 Web Dev & i=5 E-Commerce).
-      // Arc = 1.29 / 0.86 = 1.50 rad (±0.75 rad), rollStep = 1.60 rad (0.10 rad crisp gap).
-      // At rest (progress = 0), Web Dev fills the entire visible front arc solo while E-Commerce
-      // sits completely behind the bottom horizon (n.z <= 0.66) and emerges smoothly on scroll.
-      const progress = smoothstep(0.18, 0.90, t);
-      const rollStep = 1.60;
+      // Web Dev -> E-Commerce Rolls: 4-card 3D rotating drum (i = 4..7) spaced by PI/2.
+      // Arc = 1.24 / 0.86 = 1.442 rad, leaving a crisp 0.129 rad gap between adjacent cards
+      // where the curved back-side cards on the far side of the drum are cleanly visible.
+      const progress = smoothstep(0.10, 0.66, t);
+      const rollStep = Math.PI / 2;
       const radius = 0.86;
       const angle = (4 + progress - i) * rollStep;
-      const height = i === 4 || i === 5 ? 1.29 : 0;
+      const height = i >= 4 && i <= 7 ? 1.24 : 0;
       return pose(
         0,
         radius * Math.sin(angle),
@@ -119,21 +116,53 @@ export function presetPose(kind: number, i: number, t: number) {
     }
 
     case 4: {
-      // Distant sheets drift outward as the foreground cluster crosses the pane.
+      // Premotio-matched 3D Fields: calm 3D cylindrical cloud orbiting around Y-axis.
+      // Front hemisphere drifts left -> right (left side approaches & grows bigger;
+      // right side recedes & shrinks smaller); back hemisphere drifts right -> left behind.
+      const orbit = smoothstep(0.04, 1, t) * 1.45;
       if (i === 0) {
-        const drift = smoothstep(0.18, 1, t);
-        return pose(-0.16 * drift, -0.035 * drift, 0.46, lerp(0.48, 0.25, drift));
+        // E-Commerce hero starts dead-center in front (h = 0.42) and joins the smooth orbit right.
+        const theta = orbit;
+        const r = 0.42;
+        const x = r * Math.sin(theta);
+        const z = r * Math.cos(theta);
+        const depthNorm = clamp((z + 0.42) / 0.84, 0, 1);
+        const h = lerp(0.16, 0.42, Math.pow(depthNorm, 1.25));
+        return pose(x, -0.04 * Math.sin(theta), z + 0.08, h);
       }
-      const phase = (i * 0.618034 + t * 0.52) % 1;
-      const angle = i * 1.731 + t * 0.52;
-      const radius = lerp(0.82, 0.23, phase) * (0.77 + 0.23 * Math.sin(i * 7.1));
-      const envelope = smoothstep(0, 0.1, phase) * (1 - smoothstep(0.91, 1, phase));
-      return pose(
-        radius * Math.cos(angle) + 0.09 * Math.sin(5 * t + i),
-        radius * Math.sin(angle),
-        lerp(-1.25, 0.38, phase),
-        (0.041 + 0.35 * phase ** 2.7) * envelope,
-      );
+      // Low-discrepancy Halton base-3 for even, non-clumping vertical distribution
+      let n = i;
+      let f = 1 / 3;
+      let halton3 = 0;
+      while (n > 0) {
+        halton3 += f * (n % 3);
+        n = Math.floor(n / 3);
+        f /= 3;
+      }
+      const ySigned = halton3 * 2 - 1; // [-1, 1] well-separated vertically
+
+      if (i <= 11) {
+        // Inner / midground 3D orbital cluster (11 unique service cards, strictly separated in Z)
+        const theta0 = (i / 12) * Math.PI * 2;
+        const theta = theta0 + orbit;
+        const r = 0.36 + (i % 3) * 0.07;
+        const x = r * Math.sin(theta);
+        const y = ySigned * 0.33;
+        const z = r * Math.cos(theta) - (i % 4) * 0.018;
+        const depthNorm = clamp((z + 0.56) / 1.06, 0, 1);
+        const h = lerp(0.11, 0.38, Math.pow(depthNorm, 1.35));
+        return pose(x, y, z, h);
+      }
+
+      // Outer distant periphery (14 small cards) orbiting calmly on a wider, deeper cylinder
+      const idx = i - 12;
+      const theta = (idx / 14) * Math.PI * 2 + orbit * 0.55 + 0.42;
+      const r = 0.62 + (idx % 3) * 0.08;
+      const x = r * Math.sin(theta) * 0.74;
+      const y = ySigned * 0.56;
+      const z = -0.78 + 0.32 * Math.cos(theta);
+      const h = lerp(0.055, 0.115, 0.5 + 0.5 * Math.cos(theta));
+      return pose(x, y, z, h);
     }
 
     case 5: {
